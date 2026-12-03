@@ -2,7 +2,7 @@ import PQueue from "p-queue";
 
 const USER_AGENT = "stachat/0.0.0 (+https://github.com/vgeorge/stachat)";
 
-const RETRY_STATUS = new Set([429, 503, 504]);
+export const RETRY_STATUS = new Set([429, 503, 504]);
 const MAX_RETRIES = 2;
 const MAX_WAIT_MS = 10_000;
 const MIN_GAP_MS = 200;
