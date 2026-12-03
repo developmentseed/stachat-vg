@@ -1,0 +1,75 @@
+body {
+  margin: 0;
+  padding: 12px;
+  font: 14px/1.4 system-ui, sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+#explorer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 8px;
+  height: 420px;
+}
+
+#map {
+  height: 100%;
+  border-radius: 8px;
+}
+
+#panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid color-mix(in srgb, GrayText 40%, transparent);
+  border-radius: 8px;
+}
+
+#counts {
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, GrayText 40%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 10px;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 12px;
+}
+
+#list li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+#list span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#list span + span {
+  color: GrayText;
+  font-size: 11px;
+}
+
+@media (max-width: 560px) {
+  #explorer {
+    grid-template-columns: 1fr;
+    grid-template-rows: 300px 300px;
+    height: auto;
+  }
+}

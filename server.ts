@@ -1,4 +1,6 @@
-import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -21,6 +23,9 @@ open_view opens the view on one catalog and returns a session id. Pass it as ses
 After that, change what the view shows only with update_view, never with a second open_view: another collection, day, area or saved catalog.
 If a tool says the session is unknown or expired, call open_view again.
 Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
+
+const VIEW_URI = "ui://stachat/view.html";
+const VIEW_FILE = path.join(import.meta.dirname, "dist", "view.html");
 
 const SESSION = z.string().max(100).describe("Session id from the open_view result");
 // Not z.tuple: its JSON Schema has `prefixItems` and no `items`, which the Claude API rejects.
@@ -81,7 +86,8 @@ export function createServer(eventsOrigin: string): McpServer {
     },
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "open_view",
     {
       title: "Open the view",
@@ -92,6 +98,7 @@ export function createServer(eventsOrigin: string): McpServer {
         session: SESSION.optional().describe("Leave out. Only set when this chat already has a session"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
+      _meta: { ui: { resourceUri: VIEW_URI } },
     },
     async ({ catalog: wanted, session: given }): Promise<CallToolResult> => {
       const catalog = await findCatalog(wanted);
@@ -197,6 +204,22 @@ export function createServer(eventsOrigin: string): McpServer {
       return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: toDetail(record, href) };
     },
   );
+
+  registerAppResource(server, "STAC catalog view", VIEW_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => {
+    const html = await fs.readFile(VIEW_FILE, "utf-8").catch(() => {
+      throw new Error(`The view is not built, ${VIEW_FILE} is missing. Run npm run build.`);
+    });
+    return {
+      contents: [
+        {
+          uri: VIEW_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: html,
+          _meta: { ui: { csp: { resourceDomains: ["https://server.arcgisonline.com"] } } },
+        },
+      ],
+    };
+  });
 
   server.registerTool(
     "get_selection",
