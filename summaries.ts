@@ -27,10 +27,10 @@ export const SLOW_DOWN =
 const SUMMARY_TTL_MS = 24 * 60 * 60 * 1000;
 const summaryCacheFile = path.join(DATA_DIR, ".summary-index.json");
 
-const str = (value: unknown) => (typeof value === "string" ? value : "");
+export const str = (value: unknown) => (typeof value === "string" ? value : "");
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const field = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
-const day = (iso: string) => iso.slice(0, 10) || null;
+export const field = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
+export const day = (iso: string) => iso.slice(0, 10) || null;
 
 // STAC descriptions may use CommonMark: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#collection-fields
 const plain =(value: unknown, max: number) =>
