@@ -66,6 +66,47 @@ function toSummary(c: Record<string, unknown>): CollectionSummary {
   };
 }
 
+const entries = (value: unknown) => (isRecord(value) ? Object.entries(value) : []);
+const texts = (value: unknown, max: number) => list(value).map((v) => plain(v, max)).filter(Boolean);
+const webUrl = (href: unknown, base: string) => {
+  const url = typeof href === "string" ? URL.parse(href, base) : null;
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : null;
+};
+const CARD_LINKS = new Map([["about", "About"], ["license", "License"], ["cite-as", "Cite"], ["describedby", "Documentation"]]);
+const NOT_A_MEASURE = /default|thumbnail|render|metadata|preview/i;
+
+export function toDetail(c: Record<string, unknown>, base: string) {
+  const gsd = c.gsd ?? list(field(c.summaries, "gsd"))[0];
+  const variables = entries(c["cube:variables"]).map(([key, v]) => {
+    const unit = plain(field(v, "unit"), 20);
+    return `${plain(field(v, "description"), 60) || plain(key, 60)}${unit ? ` (${unit})` : ""}`;
+  });
+  const assets = entries(c.item_assets)
+    .map(([key, v]) => plain(field(v, "title"), 80) || plain(key, 80))
+    .filter((title) => title && !NOT_A_MEASURE.test(title));
+  return {
+    providers: list(c.providers)
+      .flatMap((p) => {
+        const name = plain(field(p, "name"), 100);
+        return name ? [{ name, roles: texts(field(p, "roles"), 20).slice(0, 4) }] : [];
+      })
+      .slice(0, 5),
+    license: plain(c.license, 60) || null,
+    keywords: texts(c.keywords, 40).slice(0, 12),
+    cadence: plain(c["dashboard:time_density"], 20) || null,
+    resolution: typeof gsd === "number" && gsd > 0 && Number.isFinite(gsd) ? `${gsd} m` : null,
+    measures: (variables.length ? variables : assets).slice(0, 12),
+    description: plain(c.description, 1500),
+    links: list(c.links)
+      .flatMap((l) => {
+        const kind = CARD_LINKS.get(str(field(l, "rel")));
+        const href = webUrl(field(l, "href"), base);
+        return kind && href ? [{ label: plain(field(l, "title"), 60) || kind, href }] : [];
+      })
+      .slice(0, 6),
+  };
+}
+
 const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
   fs
     .readFile(summaryCacheFile, "utf-8")
