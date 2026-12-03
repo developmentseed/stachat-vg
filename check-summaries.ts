@@ -86,6 +86,13 @@ try {
   assert.equal(refused.isError, true);
   assert.equal(text(refused), SLOW_DOWN);
 
+  const cacheFile = path.join(dataDir, ".summary-index.json");
+  await fs.rm(cacheFile);
+  await fs.mkdir(cacheFile);
+  const unwritable = await search("rain", "local");
+  assert.match(text(unwritable), /rain: RAIN/, "a cache that cannot be written still answers");
+  await fs.rmdir(cacheFile);
+
   const unknown = await search("fire", "nowhere");
   assert.equal(unknown.isError, true);
   assert.match(text(unknown), /is not a saved catalog/);

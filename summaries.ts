@@ -95,7 +95,7 @@ export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexe
     if (read.refused && !read.records.length) return SLOW_DOWN;
     entry = { at: Date.now(), collections: read.records.map(toSummary), truncated: read.truncated };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
-    else await cacheSummary(catalog.url, entry);
+    else await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
   return { collections: entry.collections, notes };
