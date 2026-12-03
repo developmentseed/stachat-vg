@@ -73,6 +73,7 @@ const webUrl = (href: unknown, base: string) => {
   return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : null;
 };
 const CARD_LINKS = new Map([["about", "About"], ["license", "License"], ["cite-as", "Cite"], ["describedby", "Documentation"]]);
+const NOT_A_MEASURE = /default|thumbnail|render|metadata|preview/i;
 
 export function toDetail(c: Record<string, unknown>, base: string) {
   const gsd = c.gsd ?? list(field(c.summaries, "gsd"))[0];
@@ -80,10 +81,9 @@ export function toDetail(c: Record<string, unknown>, base: string) {
     const unit = plain(field(v, "unit"), 20);
     return `${plain(field(v, "description"), 60) || plain(key, 60)}${unit ? ` (${unit})` : ""}`;
   });
-  // Asset titles like "Default COG Layer" say nothing about what is measured.
   const assets = entries(c.item_assets)
     .map(([key, v]) => plain(field(v, "title"), 80) || plain(key, 80))
-    .filter((title) => title && !/default|thumbnail|render|metadata|preview/i.test(title));
+    .filter((title) => title && !NOT_A_MEASURE.test(title));
   return {
     providers: list(c.providers)
       .flatMap((p) => {
