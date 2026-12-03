@@ -11,6 +11,7 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/untitled": { status: 200, body: { stac_version: "1.0.0", id: "untitled-id", links: [] } },
   "/not-stac": { status: 200, body: { hello: "world" } },
   "/busy": { status: 429, headers: { "retry-after": "0" } },
+  "/slow": { status: 503, headers: { "retry-after": "30" } },
 };
 const server = http.createServer((req, res) => {
   const route = routes[req.url ?? ""] ?? { status: 404 };
@@ -24,6 +25,7 @@ assert.deepEqual(await fetchCatalogTitle(`${base}/untitled`), { title: "untitled
 assert.equal(await fetchCatalogTitle(`${base}/not-stac`), null, "no stac_version and links");
 assert.equal(await fetchCatalogTitle(`${base}/missing`), null);
 assert.equal(await fetchCatalogTitle(`${base}/busy`), "busy", "still refused after retries");
+assert.equal(await fetchCatalogTitle(`${base.replace("127.0.0.1", "localhost")}/slow`, 500), "busy", "timed out while told to wait");
 server.close();
 
 const client = new Client({ name: "check", version: "0.0.0" });
