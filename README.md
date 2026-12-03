@@ -12,7 +12,7 @@ Steps for the chat apps this was tried with. These screens move often, so each o
 
 Last checked 2026-12-03.
 
-The server has to run at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
+The server has to run at a public `https` address, with `ALLOWED_HOSTS` set to its host name, after `npm run build`.
 
 1. Open the "Browse plugins" page and pick "Add custom connector"
 2. Give it a name and the full address, `https://<host>/mcp`, or `https://<host>/mcp/<token>` when `MCP_PATH_TOKEN` is set
@@ -21,7 +21,7 @@ The server has to run at a public `https` address, with `ALLOWED_HOSTS` set to i
 
 ### Claude Desktop, local server
 
-Needs Node 22.18 or later and `npm install` in this folder.
+Needs Node 22.18 or later, then `npm install` and `npm run build` in this folder. The build writes the view to `dist/view.html`, and the server reads it from there.
 
 1. Open Settings, Developer, "Edit Config"
 2. Add the entry below with the full path to `main.ts`
