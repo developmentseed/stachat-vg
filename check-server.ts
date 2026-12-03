@@ -59,6 +59,8 @@ await served({ MCP_PATH_TOKEN: "check-token", ALLOWED_HOSTS: "example.test, 127.
   assert.deepEqual(tools.map((t) => t.name).filter((name) => name.endsWith("_catalog")), [], "no tool changes the catalog list");
   await client.close();
   assert.equal(await statusOf("/mcp"), 404, "the bare path is gone when a token is set");
+  assert.equal(await statusOf("/mcp/CHECK-TOKEN"), 404, "the token matches only in its own letter case");
+  assert.equal(await statusOf("/MCP/check-token"), 404, "the path matches only in lower case");
   assert.equal(await statusOf("/mcp", { host: "example.test" }), 404, "a listed host passes the host check");
   assert.equal(await statusOf("/mcp", { host: "other.test" }), 403, "an unlisted host is refused");
 });

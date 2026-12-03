@@ -4,7 +4,7 @@ import { createServer } from "./server.ts";
 
 const token = process.env.MCP_PATH_TOKEN;
 if (token && !/^[\w-]+$/.test(token)) throw new Error("MCP_PATH_TOKEN takes only letters, digits, - and _");
-const path = token ? `/mcp/${token}` : "/mcp";
+const path = new RegExp(`^/mcp${token ? `/${token}` : ""}/?$`);
 
 const allowedHosts = (process.env.ALLOWED_HOSTS ?? "")
   .split(",")
