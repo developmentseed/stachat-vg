@@ -46,7 +46,13 @@ const button = (text: string, onClick: () => void) => {
   return element;
 };
 const dates = (c: Collection) => (c.start ? `${c.start} to ${c.end ?? "now"}` : "No dates");
-const isWebUrl = (href: string) => ["http:", "https:"].includes(URL.parse(href)?.protocol ?? "");
+const isWebUrl = (href: string) => {
+  try {
+    return ["http:", "https:"].includes(new URL(href).protocol);
+  } catch {
+    return false;
+  }
+};
 const errorText = (result: CallToolResult | null, fallback: string) => {
   const first = result?.content?.[0];
   return first?.type === "text" && first.text ? first.text.slice(0, 300) : fallback;
