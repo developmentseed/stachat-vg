@@ -16,7 +16,7 @@ import {
 import { publish } from "./events.ts";
 import { NO_SESSION, readSelection, readSession, saveSelection, saveSession, startSession } from "./sessions.ts";
 import { getJson } from "./stac.ts";
-import { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
+import { lineOf, NOT_ALLOWED, overviewOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To say what a catalog holds, call search_collections without a query.
@@ -204,8 +204,9 @@ export function createServer(eventsOrigin: string): McpServer {
       if (typeof read === "string") return fail(read);
       const href = read.collections.find((c) => c.id === id)?.href;
       if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      const progress = { refused: false, timedOut: false };
-      const record = await getJson(href, progress);
+      const progress = { refused: false, timedOut: false, skipped: false };
+      const record = await getJson(href, catalog.url, progress);
+      if (progress.skipped) return fail(`${catalog.title} keeps this collection at an address ${NOT_ALLOWED}.`);
       if (!record && (progress.refused || progress.timedOut)) return fail(SLOW_DOWN);
       if (!record || record.id !== id) return fail(`${catalog.title} did not return this collection.`);
       return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: toDetail(record, href) };

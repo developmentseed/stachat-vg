@@ -68,6 +68,8 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
   "/empty.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "gone/collection.json" }] } },
   "/slow.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "hanging" }] } },
+  "/mixed.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "http://localhost/burn/collection.json" }] } },
+  "/fenced.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "s3://bucket/burn/collection.json" }, { rel: "child", href: "gone/collection.json" }] } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
@@ -84,6 +86,8 @@ await updateCatalogs(() => [
   { url: `${base}/refusing.json`, title: "Refusing" },
   { url: `${base}/empty.json`, title: "Empty" },
   { url: `${base}/slow.json`, title: "Slow" },
+  { url: `${base}/mixed.json`, title: "Mixed" },
+  { url: `${base}/fenced.json`, title: "Fenced" },
 ]);
 
 const client = new Client({ name: "check", version: "0.0.0" });
@@ -122,6 +126,16 @@ try {
     text(overview),
     /^Local test has 3 collections\. Read under an hour ago\. Dated 2020-01-01 to now\. 2 global, 1 regional\. Most frequent words in titles: (burn|rain|dem) \(1\), (burn|rain|dem) \(1\), (burn|rain|dem) \(1\)\.\nSearch with a keyword/,
     "no query gives an overview of the catalog",
+  );
+
+  assert.match(text(await search("rain", "Mixed")), /^In Mixed: Some links point at addresses this server does not request \(not https, or on a private network\), so the list may be incomplete\.\nrain: RAIN/);
+  assert.match(text(await search("rain", "Mixed")), /may be incomplete\. Read under an hour ago\./, "the cached reply carries the note");
+  const fenced = await search("rain", "Fenced");
+  assert.equal(fenced.isError, true);
+  assert.equal(
+    text(fenced),
+    "None of the collections of Fenced could be read. Some of its links point at addresses this server does not request (not https, or on a private network).",
+    "a catalog with an s3 link and a missing one says what is known, not that it has no datasets",
   );
 
   const elevation = await search("elevation", "local");

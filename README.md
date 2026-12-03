@@ -50,3 +50,7 @@ All optional, read from the environment.
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>`, so only people with the full address reach it |
 | `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to, local ones only when unset |
 | `STACHAT_FIXED_CATALOGS` | When set, the tools that add and remove catalogs are left out |
+
+## Addresses a catalog read may request
+
+A catalog hands the server more addresses to read, in its `data`, `next`, `child` and `self` links. The server requests one only when it is on the same origin as the catalog's saved address, or uses `https` on a public host. Plain `http`, other schemes such as `s3://` or `file:`, addresses with a user name or password, and hosts that are or resolve to a loopback, private, shared, link-local, unique local or unspecified address are skipped. Redirects are followed only to an address that passes the same rule, five at most. When a link is skipped, the reply says the list may be incomplete. The saved address itself is trusted, and `add_catalog` accepts any `https` address, so set `STACHAT_FIXED_CATALOGS` when chats must not reach a private network.

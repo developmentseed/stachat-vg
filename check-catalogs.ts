@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { getJson, readCollections } from "./stac.ts";
+import { getJson, mayRequest, readCollections } from "./stac.ts";
 
 const collection = (id: string) => ({ type: "Collection", id, links: [] });
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body) });
@@ -68,6 +68,25 @@ const routes: Record<string, (url: URL) => { status: number; body: string; heade
     }),
   "/static/sub/y/collection.json": () => json(collection("y")),
   "/static/broken.json": () => ({ status: 200, body: "<html>not json</html>" }),
+  "/guarded/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "ok.json" },
+        { rel: "child", href: `http://localhost:${port}/leak.json` },
+        { rel: "child", href: "https://10.0.0.1/collection.json" },
+        { rel: "child", href: "/redirect?to=/guarded/moved.json" },
+        { rel: "child", href: `/redirect?to=http://localhost:${port}/leak.json` },
+        { rel: "child", href: "/redirect?to=https://192.168.0.1/collection.json" },
+        { rel: "child", href: "/redirect?to=/redirect" },
+      ],
+    }),
+  "/guarded/ok.json": () => json(collection("ok")),
+  "/guarded/moved.json": () => json(collection("moved")),
+  "/redirect": (url) => ({ status: 302, body: "", headers: { location: url.searchParams.get("to") ?? "/redirect" } }),
+  "/fenced": () => json({ type: "Catalog", links: [{ rel: "data", href: `http://localhost:${port}/leak.json` }] }),
+  "/leaky": () => json({ type: "Catalog", links: [{ rel: "data", href: "/leaky/collections" }] }),
+  "/leaky/collections": () => json({ collections: [collection("l")], links: [{ rel: "next", href: `http://localhost:${port}/leak.json` }] }),
 };
 
 const requested: URL[] = [];
@@ -96,7 +115,7 @@ const strict = await readCollections(`${base}/strict`);
 assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is rejected");
 
 const busy = await readCollections(`${base}/busy`);
-assert.deepEqual(busy, { records: [], truncated: true, refused: true, timedOut: false }, "a refused big page is reported as refused");
+assert.deepEqual(busy, { records: [], truncated: true, refused: true, timedOut: false, skipped: false }, "a refused big page is reported as refused");
 assert.equal(requestsTo("/busy/collections").filter((url) => !url.searchParams.has("limit")).length, 0, "no fallback page from a refusing server");
 
 const odd = await readCollections(`${base}/odd`);
@@ -127,10 +146,49 @@ assert.equal((await readCollections(`${base}/stuck/catalog.json`, 500))?.refused
 assert.equal((await readCollections(`${base}/sluggish`, 500))?.refused, true, "a timed-out big page reads as busy");
 assert.equal(requestsTo("/sluggish/collections").length, 1, "no fallback page after a timed-out big page");
 
-const timedOut = { refused: false, timedOut: false };
-assert.equal(await getJson(`${base}/hanging`, timedOut, 200), null);
-assert.deepEqual(timedOut, { refused: false, timedOut: true }, "a timeout is told apart from a refusal");
+const timedOut = { refused: false, timedOut: false, skipped: false };
+assert.equal(await getJson(`${base}/hanging`, base, timedOut, 200), null);
+assert.deepEqual(timedOut, { refused: false, timedOut: true, skipped: false }, "a timeout is told apart from a refusal");
 
-console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}, refusals and timeouts reported`);
+const allowed = ["https://8.8.8.8/x", "https://[2001:4860::8888]/", `${base}/any`];
+const refusedAddresses = [
+  "http://8.8.8.8/",
+  "https://user:pw@8.8.8.8/",
+  "file:///etc/passwd",
+  "s3://bucket/collection.json",
+  "javascript:alert(1)",
+  `http://localhost:${port}/`,
+  `https://127.0.0.1:${port}/`,
+  "https://LocalHost/",
+  "https://0x7f000001/",
+  "https://2130706433/",
+  "https://127.0.0.1./",
+  "https://0/",
+  "https://10.1.2.3/",
+  "https://100.64.0.1/",
+  "https://172.31.0.1/",
+  "https://192.168.1.1/",
+  "https://169.254.169.254/latest/meta-data/",
+  "https://[::1]/",
+  "https://[::]/",
+  "https://[::ffff:127.0.0.1]/",
+  "https://[::ffff:10.0.0.1]/",
+  "https://[fd00::1]/",
+  "https://[fe80::1]/",
+];
+for (const address of allowed) assert.equal(await mayRequest(base, address), true, address);
+for (const address of refusedAddresses) assert.equal(await mayRequest(base, address), false, address);
+
+const guarded = await readCollections(`${base}/guarded/catalog.json`);
+assert.deepEqual(guarded?.records.map((r) => r.record.id).sort(), ["moved", "ok"], "same-origin links and redirects are followed");
+assert.equal(guarded?.skipped, true, "links to plain http, a private address or a redirect to either are skipped and reported");
+assert.equal(requestsTo("/leak.json").length, 0, "a skipped address is never requested");
+assert.equal(requestsTo("/redirect").filter((url) => !url.search).length, 5, "a redirect loop stops after a few hops");
+const fenced = await readCollections(`${base}/fenced`);
+assert.deepEqual([fenced?.records, fenced?.refused, fenced?.skipped], [[], false, true], "a catalog whose every link is skipped reads as skipped, not busy");
+const leaky = await readCollections(`${base}/leaky`);
+assert.deepEqual([leaky?.records.map((r) => r.record.id), leaky?.skipped, leaky?.truncated], [["l"], true, true], "a skipped next link ends the listing");
+
+console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}, refusals and timeouts reported, ${refusedAddresses.length} addresses refused, skipped links reported`);
 server.closeAllConnections();
 server.close();
