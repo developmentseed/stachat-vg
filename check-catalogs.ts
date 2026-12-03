@@ -3,26 +3,47 @@ import http from "node:http";
 import { readCollections } from "./stac.ts";
 
 const collection = (id: string) => ({ type: "Collection", id, links: [] });
+const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body) });
 
-const routes: Record<string, (url: URL) => unknown> = {
-  "/api": () => ({ type: "Catalog", links: [{ rel: "data", href: "/api/collections" }] }),
+const routes: Record<string, (url: URL) => { status: number; body: string }> = {
+  "/api": () => json({ type: "Catalog", links: [{ rel: "data", href: "/api/collections" }] }),
   "/api/collections": (url) =>
-    url.searchParams.get("page") === "2"
-      ? { collections: [collection("c")], links: [] }
-      : {
-          collections: [collection("a"), collection("b")],
-          links: [{ rel: "next", href: "/api/collections?page=2" }],
-        },
-  "/static/catalog.json": () => ({
-    type: "Catalog",
-    links: [
-      { rel: "child", href: "x/collection.json" },
-      { rel: "child", href: "sub/catalog.json" },
-    ],
-  }),
-  "/static/x/collection.json": () => collection("x"),
-  "/static/sub/catalog.json": () => ({ type: "Catalog", links: [{ rel: "child", href: "y/collection.json" }] }),
-  "/static/sub/y/collection.json": () => collection("y"),
+    json(
+      url.searchParams.get("page") === "2"
+        ? { collections: [collection("c")], links: [] }
+        : { collections: [collection("a"), collection("b")], links: [{ rel: "next", href: "/api/collections?page=2" }] },
+    ),
+  "/strict": () => json({ type: "Catalog", links: [{ rel: "data", href: "/strict/collections" }] }),
+  "/strict/collections": (url) =>
+    url.searchParams.has("limit") ? { status: 400, body: "" } : json({ collections: [collection("s")], links: [] }),
+  "/endless": () => json({ type: "Catalog", links: [{ rel: "data", href: "/endless/collections" }] }),
+  "/endless/collections": (url) => {
+    const page = Number(url.searchParams.get("page") ?? 0);
+    return json({
+      collections: Array.from({ length: 100 }, (_, i) => collection(`e${page}-${i}`)),
+      links: [{ rel: "next", href: `/endless/collections?page=${page + 1}` }],
+    });
+  },
+  "/static/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "x/collection.json" },
+        { rel: "child", href: "sub/catalog.json" },
+        { rel: "child", href: "broken.json" },
+      ],
+    }),
+  "/static/x/collection.json": () => json(collection("x")),
+  "/static/sub/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "y/collection.json" },
+        { rel: "child", href: "../x/collection.json" },
+      ],
+    }),
+  "/static/sub/y/collection.json": () => json(collection("y")),
+  "/static/broken.json": () => ({ status: 200, body: "<html>not json</html>" }),
 };
 
 const limits: (string | null)[] = [];
@@ -31,7 +52,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/collections") limits.push(url.searchParams.get("limit"));
   const route = routes[url.pathname];
   if (!route) return void res.writeHead(404).end();
-  res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(route(url)));
+  const { status, body } = route(url);
+  res.writeHead(status, { "content-type": "application/json" }).end(body);
 });
 await new Promise<void>((resolve) => server.listen(0, resolve));
 const { port } = server.address() as { port: number };
@@ -43,11 +65,19 @@ assert.equal(api?.records[0].href, `${base}/api/collections/a`, "href built from
 assert.equal(limits[0], "100", "asks for a big first page");
 assert.equal(api?.truncated, false);
 
+const strict = await readCollections(`${base}/strict`);
+assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is refused");
+
+const endless = await readCollections(`${base}/endless`);
+assert.equal(endless?.records.length, 500, "stops at the collection cap");
+assert.equal(endless?.truncated, true);
+
 const walked = await readCollections(`${base}/static/catalog.json`);
-assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks child links into sub-catalogs");
+assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks sub-catalogs, skips a broken child, lists a repeat link once");
 assert.equal(walked?.records.find((r) => r.record.id === "y")?.href, `${base}/static/sub/y/collection.json`);
+assert.equal(walked?.truncated, false);
 
 assert.equal(await readCollections(`${base}/missing`), null, "a 404 root reads as nothing");
 
-console.log(`ok: api ${api?.records.length} collections over 2 pages, static ${walked?.records.length} collections`);
+console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}`);
 server.close();
