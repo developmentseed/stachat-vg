@@ -4,6 +4,40 @@ An MCP App that puts STAC catalogs on a map inside a chat. Ask for a dataset, a 
 
 Work in progress. The code is being added through pull requests.
 
+## Connect a chat
+
+Steps for the chat apps this was tried with. These screens move often, so each one says when it was last checked.
+
+### Claude Desktop, hosted server
+
+Last checked 2026-12-03.
+
+The server has to run at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
+
+1. Open the "Browse plugins" page and pick "Add custom connector"
+2. Give it a name and the full address, `https://<host>/mcp`, or `https://<host>/mcp/<token>` when `MCP_PATH_TOKEN` is set
+3. Leave the sign-in fields empty and add it
+4. Turn the connector on in a new chat
+
+### Claude Desktop, local server
+
+Needs Node 22.18 or later and `npm install` in this folder.
+
+1. Open Settings, Developer, "Edit Config"
+2. Add the entry below with the full path to `main.ts`
+3. Quit and reopen the app
+
+```json
+{
+  "mcpServers": {
+    "stachat": {
+      "command": "node",
+      "args": ["/full/path/to/stachat/main.ts", "--stdio"]
+    }
+  }
+}
+```
+
 ## Settings
 
 All optional, read from the environment.
