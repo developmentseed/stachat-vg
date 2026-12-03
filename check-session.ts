@@ -128,7 +128,7 @@ try {
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
   const view = await listen((opened.structuredContent as { events: string }).events);
   assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
-  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", datetime: "2020-03-01" });
+  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", chose: true, datetime: "2020-03-01" }, "a named collection is marked as the chat's pick");
   await update({ bbox: [-10, 35, 30, 60] });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection");
   const reopened = (await call("open_view", { session })).structuredContent as { session: string; catalog: unknown; collection?: string; events: string };

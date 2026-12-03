@@ -24,6 +24,7 @@ const ViewData = Listing.extend({ session: z.string(), collection: z.string().op
 const Update = z.object({
   catalog: Catalog,
   collection: z.string().optional(),
+  chose: z.boolean().optional(),
   datetime: z.string().optional(),
   bbox: z.array(z.number()).optional(),
 });
@@ -83,7 +84,6 @@ const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { color: "#d1242f", 
 let session = "";
 let view: Listing | undefined;
 let pickedId = "";
-let chatPick = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
 let updatesInOrder = Promise.resolve();
 let stream: EventSource | undefined;
@@ -184,7 +184,6 @@ function showList(listing: Listing) {
   view = listing;
   rows.clear();
   pickedId = "";
-  chatPick = "";
   outline.remove();
   el("detail").hidden = true;
   el("list").hidden = false;
@@ -194,7 +193,7 @@ function showList(listing: Listing) {
   el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
 }
 
-async function apply({ catalog, collection, datetime, bbox }: Update) {
+async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
   let shown = view;
   if (!shown) return;
   const switched = catalog.url !== shown.catalog.url;
@@ -203,14 +202,12 @@ async function apply({ catalog, collection, datetime, bbox }: Update) {
     if (view !== shown) return;
     const listing = Listing.safeParse(result?.structuredContent).data;
     if (listing?.catalog.url !== catalog.url) {
-      el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. ${errorText(result, "")}`.trim();
+      el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. This is still ${shown.catalog.title}. ${errorText(result, "")}`.trim();
       return;
     }
     shown = listing;
     showList(shown);
   }
-  const chose = !!collection && collection !== chatPick;
-  chatPick = collection ?? "";
   const c = shown.collections.find((x) => x.id === collection);
   if (c && chose) void pick(c, true);
   const bounds = boundsOf(bbox);
@@ -250,7 +247,7 @@ app.ontoolresult = (result) => {
   session = parsed.data.session;
   showList(parsed.data);
   follow(parsed.data.events);
-  if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection });
+  if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection, chose: true });
 };
 app.onerror = console.error;
 void app.connect();

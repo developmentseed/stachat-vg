@@ -165,12 +165,13 @@ export function createServer(eventsOrigin: string): McpServer {
         }
       }
       await saveSession(session, { catalog: catalog.url, collection: id });
-      const sent = await publish(session, { catalog, collection: id, datetime, bbox }).catch(async (error) => {
-        await saveSession(session, state);
-        throw error;
-      });
+      let sent = 0;
+      try {
+        sent = await publish(session, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
+      } finally {
+        if (!sent) await saveSession(session, state);
+      }
       if (!sent) {
-        await saveSession(session, state);
         return fail(
           `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
         );
