@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -9,19 +10,57 @@ await stdio.connect(new StdioClientTransport({ command: process.execPath, args: 
 assert.equal(stdio.getServerVersion()?.name, "stachat", "stdio transport answers");
 await stdio.close();
 
-const port = "3992";
-const server = spawn(process.execPath, ["main.ts"], { env: { ...process.env, PORT: port }, stdio: ["ignore", "ignore", "pipe"] });
-try {
-  await new Promise<void>((resolve, reject) => {
-    server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve());
-    server.on("exit", (code) => reject(new Error(`server exited with ${code} before listening`)));
-  });
-  const http = new Client({ name: "check", version: "0.0.0" });
-  await http.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
-  assert.equal(http.getServerVersion()?.name, "stachat", "HTTP transport answers");
-  await http.close();
-} finally {
-  server.kill();
+const port = 3992;
+
+async function served(env: Record<string, string>, check: () => Promise<void>) {
+  const server = spawn(process.execPath, ["main.ts"], { env: { ...process.env, ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve());
+      server.on("exit", (code) => reject(new Error(`server exited with ${code} before listening`)));
+    });
+    await check();
+  } finally {
+    server.kill();
+    await new Promise((resolve) => server.on("exit", resolve));
+  }
 }
 
-console.log("ok: stdio and HTTP transports answer as stachat");
+async function connected(path: string) {
+  const client = new Client({ name: "check", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}${path}`)));
+  return client;
+}
+
+const statusOf = (path: string, { method = "POST", host }: { method?: string; host?: string } = {}) =>
+  new Promise<number>((resolve, reject) => {
+    http
+      .request({ host: "127.0.0.1", port, path, method, headers: host ? { host } : {} }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      })
+      .on("error", reject)
+      .end();
+  });
+
+await served({}, async () => {
+  const client = await connected("/mcp");
+  assert.equal(client.getServerVersion()?.name, "stachat", "HTTP transport answers");
+  const { tools } = await client.listTools();
+  assert.ok(tools.some((t) => t.name === "add_catalog"), "catalog tools are on by default");
+  await client.close();
+  assert.equal(await statusOf("/mcp", { method: "GET" }), 405, "POST only");
+  assert.equal(await statusOf("/mcp", { host: "example.test" }), 403, "only local hosts by default");
+});
+
+await served({ MCP_PATH_TOKEN: "check-token", ALLOWED_HOSTS: "example.test, 127.0.0.1", STACHAT_FIXED_CATALOGS: "1" }, async () => {
+  const client = await connected("/mcp/check-token");
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name).filter((name) => name.endsWith("_catalog")), [], "no tool changes the catalog list");
+  await client.close();
+  assert.equal(await statusOf("/mcp"), 404, "the bare path is gone when a token is set");
+  assert.equal(await statusOf("/mcp", { host: "example.test" }), 404, "a listed host passes the host check");
+  assert.equal(await statusOf("/mcp", { host: "other.test" }), 403, "an unlisted host is refused");
+});
+
+console.log("ok: stdio and HTTP transports answer, path token, allowed hosts and fixed catalogs hold");
