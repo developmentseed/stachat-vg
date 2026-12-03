@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import { mapLimit, request, retryDelay } from "./request.ts";
 
 const now = Date.parse("2026-11-27T12:00:00Z");
@@ -12,14 +13,14 @@ assert.equal(retryDelay("garbage", 1, now), 2000, "unparseable falls back to bac
 
 const agents = new Set<string>();
 const hits: Record<string, number> = {};
-const arrivals: { host: string; at: number }[] = [];
+const arrivals: { host: string; path: string; at: number }[] = [];
 let inFlight = 0;
 let peak = 0;
 
 const server = http.createServer((req, res) => {
   const path = req.url ?? "";
   agents.add(req.headers["user-agent"] ?? "");
-  arrivals.push({ host: req.headers.host ?? "", at: Date.now() });
+  arrivals.push({ host: req.headers.host ?? "", path, at: Date.now() });
   hits[path] = (hits[path] ?? 0) + 1;
   if (path === "/flaky" && hits[path] < 3) {
     res.writeHead(429, { "retry-after": "1" }).end();
@@ -54,10 +55,15 @@ assert.ok(Math.min(...gaps) >= 150, `smallest gap between starts was ${Math.min(
 assert.ok(otherHostAt - begun < 150, `other host waited ${otherHostAt - begun} ms`);
 
 let start = Date.now();
-const flaky = await request(`${base}/flaky`);
+const [flaky] = await Promise.all([
+  request(`${base}/flaky`),
+  sleep(300).then(() => request(`${base}/neighbour`)),
+]);
 assert.equal(flaky.status, 200);
 assert.equal(hits["/flaky"], 3);
 assert.ok(Date.now() - start >= 2000, "waited for Retry-After twice");
+const neighbourAt = arrivals.find((a) => a.path === "/neighbour")!.at - start;
+assert.ok(neighbourAt >= 900, `a request to the refusing host waited too, it started after ${neighbourAt} ms`);
 
 start = Date.now();
 const busy = await request(`${base}/busy`);

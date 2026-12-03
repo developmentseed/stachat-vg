@@ -33,7 +33,9 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
     const res = await fetch(url, { ...init, headers });
     if (!RETRY_STATUS.has(res.status) || attempt === MAX_RETRIES) return res;
     await res.body?.cancel();
-    await sleep(retryDelay(res.headers.get("retry-after"), attempt));
+    const host = new URL(url).host;
+    const retryAt = Date.now() + retryDelay(res.headers.get("retry-after"), attempt);
+    nextStart.set(host, Math.max(nextStart.get(host) ?? 0, retryAt));
   }
 }
 
