@@ -66,6 +66,7 @@ const periodic = (id: string) => ({
 const routes: Record<string, unknown> = {
   "/c/no2": periodic("no2"),
   "/c/empty": periodic("empty"),
+  "/c/slow": periodic("slow"),
   "/c/bare": { id: "bare", extent: {} },
   "/c/listed": {
     id: "listed",
@@ -79,7 +80,7 @@ const asked: string[] = [];
 const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
-  if (url.pathname === "/c/busy") return res.writeHead(503, { "retry-after": "0" }).end();
+  if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items") return res.writeHead(503, { "retry-after": "0" }).end();
   const items = url.pathname === "/c/no2/items" ? (url.searchParams.get("bbox") === "0,0,1,1" ? [] : [september]) : [];
   const body = url.pathname.endsWith("/items") ? { features: items } : routes[url.pathname];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
@@ -141,6 +142,7 @@ try {
   });
   assert.deepEqual(await previewFor(`${base}/c/no2`, "other", undefined, undefined, tiler), { available: false, reason: "The catalog did not return this collection." });
   assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
+  assert.deepEqual(await preview("slow", "2021-01-15"), { available: false, reason: SLOW_DOWN }, "a refused items read is not drawn");
 } finally {
   catalog.close();
 }

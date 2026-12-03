@@ -103,6 +103,7 @@ export async function previewFor(href: string, id: string, datetime?: string, bb
     record["dashboard:is_periodic"] !== false && from ? [from, to ?? new Date().toISOString().slice(0, 10)] : null;
   const before = span && datetime ? await firstItem(record, href, progress, { datetime: `../${datetime}T23:59:59Z` }) : undefined;
   const item = before ? before : await firstItem(record, href, progress, {});
+  if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
   const drawn = span
     ? periodicDay(datetime, datetime ? before : item, span)
@@ -122,7 +123,7 @@ export async function previewFor(href: string, id: string, datetime?: string, bb
     dayNote(datetime, drawn),
     dashed && "The catalog's area for this collection does not hold its items, so the map uses the first item's area, shown dashed.",
     inArea === null && NO_DATA_THERE,
-  ].filter((n): n is string => typeof n === "string");
+  ].filter((n) => typeof n === "string");
   return {
     available: true,
     tiles: `${tiler}/collections/${encodeURIComponent(id)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
