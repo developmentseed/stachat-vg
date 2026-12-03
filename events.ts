@@ -4,7 +4,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js
 import type { Express, Request, Response } from "express";
 import { readSession, sessionExpired } from "./sessions.ts";
 
-const MAX_EVENT_CHARS = 64_000;
+const MAX_EVENT_BYTES = 64_000;
 // A view runs in a sandboxed frame on another origin, and Chrome asks a local server before a page reaches it: https://wicg.github.io/private-network-access/
 const CROSS_ORIGIN = { "access-control-allow-origin": "*", "access-control-allow-private-network": "true" };
 
@@ -38,7 +38,7 @@ async function subscribe(req: Request, res: Response) {
 
 function deliver(session: string, data: unknown): number {
   const event = `data: ${JSON.stringify(data)}\n\n`;
-  if (event.length > MAX_EVENT_CHARS) throw new RangeError(`event over ${MAX_EVENT_CHARS} characters`);
+  if (Buffer.byteLength(event) > MAX_EVENT_BYTES) throw new RangeError(`event over ${MAX_EVENT_BYTES} bytes`);
   const set = streams.get(session) ?? new Set();
   for (const res of set) res.write(event);
   return set.size;
@@ -90,6 +90,7 @@ async function send(session: string, data: unknown): Promise<number> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ session, data }),
+    signal: AbortSignal.timeout(2_000),
   }).catch(() => null);
   if (!res) {
     await hold();
@@ -97,7 +98,7 @@ async function send(session: string, data: unknown): Promise<number> {
   }
   if (!res.ok) {
     await res.body?.cancel();
-    if (res.status === 413) throw new RangeError(`event over ${MAX_EVENT_CHARS} characters`);
+    if (res.status === 413) throw new RangeError(`event over ${MAX_EVENT_BYTES} bytes`);
     return 0;
   }
   return ((await res.json()) as { sent: number }).sent;

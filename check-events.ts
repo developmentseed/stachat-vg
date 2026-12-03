@@ -61,6 +61,7 @@ try {
   assert.equal((await post(JSON.stringify({ session, data: "x".repeat(70_000) }))).status, 413, "an event is capped");
   assert.equal((await post(JSON.stringify({ session, data: "x".repeat(200_000) }))).status, 413, "a body is capped");
   await assert.rejects(publish(session, "x".repeat(70_000)), RangeError, "a large event fails at once, not as no listener");
+  assert.equal((await post(JSON.stringify({ session, data: "é".repeat(40_000) }))).status, 413, "the event cap counts bytes");
 
   const view = await listen(session);
   assert.equal(await publish(session, { collection: "burn" }), 1, "another copy publishes through the holder");
