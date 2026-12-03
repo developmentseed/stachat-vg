@@ -13,8 +13,14 @@
     <aside id="panel">
       <p id="counts" role="status"></p>
       <ul id="list"></ul>
+      <section id="detail" aria-labelledby="card-title" tabindex="-1" hidden>
+        <button id="back" type="button">Back to the list</button>
+        <h2 id="card-title"></h2>
+        <div id="card"></div>
+      </section>
     </aside>
   </div>
+  <p id="picked" role="status">Pick a collection, then ask about it in the chat.</p>
   <script type="module" src="/view.ts"></script>
 </body>
 </html>

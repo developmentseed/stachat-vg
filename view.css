@@ -49,10 +49,33 @@ h1 {
   font-size: 12px;
 }
 
-#list li {
+#list button {
   display: flex;
   flex-direction: column;
-  padding: 4px 0;
+  width: 100%;
+  margin: 2px 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#list button:hover {
+  background: color-mix(in srgb, Highlight 15%, transparent);
+}
+
+#list button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 #d1242f;
+}
+
+button:focus-visible,
+#detail:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: 1px;
 }
 
 #list span:first-child {
@@ -64,6 +87,63 @@ h1 {
 #list span + span {
   color: GrayText;
   font-size: 11px;
+}
+
+#detail {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+#detail h2 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+
+#card p {
+  margin: 6px 0;
+}
+
+#card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 6px 0;
+}
+
+#card dt,
+.hint {
+  color: GrayText;
+}
+
+#card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#back,
+.links button {
+  padding: 2px 8px;
+  border: 1px solid GrayText;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#picked {
+  margin: 8px 0 0;
+  color: GrayText;
+  font-size: 12px;
 }
 
 @media (max-width: 560px) {
