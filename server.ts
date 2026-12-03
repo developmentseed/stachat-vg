@@ -74,7 +74,7 @@ export function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  const addCatalog = server.registerTool(
     "add_catalog",
     {
       title: "Add a STAC catalog",
@@ -101,7 +101,7 @@ export function createServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  const removeCatalog = server.registerTool(
     "remove_catalog",
     {
       title: "Remove a STAC catalog",
@@ -124,6 +124,11 @@ export function createServer(): McpServer {
       return reply("remove_catalog", `Removed.\n${listCatalogsText(next)}`);
     },
   );
+
+  if (process.env.STACHAT_FIXED_CATALOGS) {
+    addCatalog.remove();
+    removeCatalog.remove();
+  }
 
   return server;
 }

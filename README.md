@@ -3,3 +3,49 @@
 An MCP App that puts STAC catalogs on a map inside a chat. Ask for a dataset, a place and a date in plain words. The chat opens one map view and keeps changing that same view as the conversation goes on.
 
 Work in progress. The code is being added through pull requests.
+
+## Connect a chat
+
+Steps for the chat apps this was tried with. These screens move often, so each one says when it was last checked.
+
+### Claude Desktop, hosted server
+
+Last checked 2026-12-03.
+
+The server has to run at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
+
+1. Open the "Browse plugins" page and pick "Add custom connector"
+2. Give it a name and the full address, `https://<host>/mcp`, or `https://<host>/mcp/<token>` when `MCP_PATH_TOKEN` is set
+3. Leave the sign-in fields empty and add it
+4. Turn the connector on in a new chat
+
+### Claude Desktop, local server
+
+Needs Node 22.18 or later and `npm install` in this folder.
+
+1. Open Settings, Developer, "Edit Config"
+2. Add the entry below with the full path to `main.ts`
+3. Quit and reopen the app
+
+```json
+{
+  "mcpServers": {
+    "stachat": {
+      "command": "node",
+      "args": ["/full/path/to/stachat/main.ts", "--stdio"]
+    }
+  }
+}
+```
+
+## Settings
+
+All optional, read from the environment.
+
+| Variable | Effect |
+| --- | --- |
+| `PORT` | Port of the HTTP transport |
+| `STACHAT_DATA_DIR` | Folder for saved catalogs and cached summaries, the source folder when unset |
+| `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>`, so only people with the full address reach it |
+| `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to, local ones only when unset |
+| `STACHAT_FIXED_CATALOGS` | When set, the tools that add and remove catalogs are left out |
