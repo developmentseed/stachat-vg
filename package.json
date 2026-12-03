@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts && node check-catalog-tools.ts && node check-summaries.ts && node check-session.ts && node check-detail.ts && fallow dead-code",
+    "check": "node checks.ts && fallow dead-code",
     "serve": "node main.ts",
     "serve:stdio": "node main.ts --stdio"
   },
