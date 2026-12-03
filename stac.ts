@@ -73,7 +73,7 @@ async function readPages(first: string, progress: Progress) {
   if (!bigPage.searchParams.has("limit")) bigPage.searchParams.set("limit", "100");
   // Some APIs reject `limit`, and those get their default page.
   let body = await getJson(bigPage.href, progress);
-  if (!body && !progress.refused && bigPage.href !== first) body = await getJson(first, progress);
+  if (!body && !progress.refused && !progress.timedOut && bigPage.href !== first) body = await getJson(first, progress);
   let page: string | null = first;
   for (let fetches = 1; body && page; fetches++) {
     const listed = Array.isArray(body.collections) ? body.collections.filter(isRecord) : [];
