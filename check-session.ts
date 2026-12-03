@@ -10,13 +10,16 @@ const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
 const { createServer } = await import("./server.ts");
+const { SLOW_DOWN } = await import("./summaries.ts");
 
 const collection = (id: string) => ({ type: "Collection", id, title: id.toUpperCase(), description: `${id} data`, links: [] });
 const routes: Record<string, unknown> = {
   "/catalog.json": { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }] },
   "/burn/collection.json": collection("burn"),
 };
+let busy = false;
 const server = http.createServer((req, res) => {
+  if (busy) return res.writeHead(503, { "retry-after": "0" }).end();
   const body = routes[req.url ?? ""];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
 });
@@ -61,6 +64,23 @@ try {
   assert.match(text(await call("search_collections", { query: "burn", session })), /^In Local test:/, "searches the session's catalog");
   assert.match(text(await call("search_collections", { query: "burn", session: crypto.randomUUID() })), /Call open_view again/);
 
+  const card = await call("describe_collection", { session, id: "burn" });
+  assert.equal(card.isError, undefined);
+  assert.equal((card.structuredContent as { description: string }).description, "burn data", "describes a collection of the session's catalog");
+  assert.match(text(await call("describe_collection", { session, id: "../catalog.json" })), /has no collection/, "an unknown id is refused");
+  assert.match(text(await call("describe_collection", { session: crypto.randomUUID(), id: "burn" })), /Call open_view again/);
+  routes["/burn/collection.json"] = collection("rain");
+  assert.match(text(await call("describe_collection", { session, id: "burn" })), /did not return/, "a record with another id is refused");
+  busy = true;
+  assert.equal(text(await call("describe_collection", { session, id: "burn" })), SLOW_DOWN, "a refused fetch says the catalog is busy");
+  busy = false;
+  routes["/burn/collection.json"] = collection("burn");
+  const cacheFile = path.join(dataDir, ".summary-index.json");
+  const old = { [local.url]: { at: Date.now(), truncated: false, collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null, text: "" }] } };
+  await fs.writeFile(cacheFile, JSON.stringify(old));
+  assert.equal((await call("describe_collection", { session, id: "burn" })).isError, undefined, "a cache entry without addresses is read again");
+  assert.match(await fs.readFile(cacheFile, "utf-8"), /"href":"http/, "and rewritten with them");
+
   const other = await open();
   assert.notEqual(other.session, session);
   assert.match(text(await call("get_selection", { session: other.session })), /Nothing selected yet/, "sessions kept apart");
@@ -77,4 +97,4 @@ try {
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog, selection stored and read, session's catalog searched, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog, selection stored and read, session's catalog searched, collection card described, unknown and expired sessions refused and removed");
