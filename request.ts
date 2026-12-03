@@ -34,7 +34,7 @@ function hold(host: string, queue: PQueue, ms: number) {
   const timer = setTimeout(() => {
     holds.delete(host);
     queue.start();
-  }, ms);
+  }, ms).unref();
   holds.set(host, { until, timer });
 }
 
@@ -45,9 +45,10 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
   headers.set("user-agent", USER_AGENT);
   for (let attempt = 0; ; attempt++) {
     const res = await queue.add(() => fetch(url, { ...init, headers }));
-    if (!RETRY_STATUS.has(res.status) || attempt === MAX_RETRIES) return res;
-    await res.body?.cancel();
+    if (!RETRY_STATUS.has(res.status)) return res;
     hold(host, queue, retryDelay(res.headers.get("retry-after"), attempt));
+    if (attempt === MAX_RETRIES) return res;
+    await res.body?.cancel();
   }
 }
 
