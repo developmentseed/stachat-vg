@@ -102,23 +102,23 @@ async function firstItem(record: Record<string, unknown>, href: string, get: (ur
 const MAX_STATISTICS_BYTES = 100_000;
 
 async function statistics(tiler: string, file: string) {
-  const res = await request(`${tiler}/cog/statistics?url=${encodeURIComponent(file)}`, {
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(20_000),
-  }).catch(() => null);
-  if (!res?.ok || !res.body) {
-    await res?.body?.cancel();
-    return undefined;
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of res.body) {
-    size += chunk.length;
-    if (size > MAX_STATISTICS_BYTES) return undefined;
-    chunks.push(chunk);
-  }
   let body: unknown;
   try {
+    const res = await request(`${tiler}/cog/statistics?url=${encodeURIComponent(file)}`, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > MAX_STATISTICS_BYTES) return undefined;
+      chunks.push(chunk);
+    }
     body = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
   } catch {
     return undefined;
@@ -132,6 +132,7 @@ const REPAIRED: [(href: string) => string, string][] = [
   [overHttps, "The catalog gives this file a bucket address. The preview reads it over the bucket's public web address."],
 ];
 const round = (n: number) => Number(n.toPrecision(3));
+const publicHttps = (address: string) => mayRequest("", address);
 
 async function fileTiles(item: unknown, base: string, tiler: string) {
   const listed = field(item, "assets");
@@ -145,8 +146,7 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
   const tries = [{ file: given, note: null as string | null }, ...REPAIRED.map(([repair, note]) => ({ file: repair(given), note }))];
   let readable = false;
   for (const { file, note } of tries.filter((t, i) => i === 0 || t.file !== given)) {
-    // An empty catalog leaves only the rule for outside hosts, since the tiler, not this server, fetches the file.
-    if (!(await mayRequest("", file))) continue;
+    if (!(await publicHttps(file))) continue;
     readable = true;
     const bands = await statistics(tiler, file);
     if (!bands) continue;

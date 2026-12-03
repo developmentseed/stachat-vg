@@ -90,6 +90,7 @@ const files: Record<string, Record<string, unknown>> = {
   slashes: { data: tiff(`${web}//a//b.tif`) },
   huge: { data: tiff(`${web}/huge.tif`) },
   odd: { data: tiff(`${web}/odd.tif`) },
+  dropped: { data: tiff(`${web}/dropped.tif`) },
   private: { data: tiff("https://10.0.0.1/x.tif") },
   bucket: { data: tiff("s3://a<b/x.tif") },
   pictures: { thumbnail: { href: `${web}/x.png`, type: "image/png" } },
@@ -113,6 +114,7 @@ const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
   if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items") return res.writeHead(503, { "retry-after": "0" }).end();
+  if (url.searchParams.get("url") === `${web}/dropped.tif`) return res.writeHead(200, { "content-type": "application/json" }).write("{", () => res.destroy());
   const fileId = url.pathname.match(/^\/c\/(\w+)\/items$/)?.[1] ?? "";
   const items =
     url.pathname === "/c/no2/items"
@@ -230,6 +232,7 @@ try {
   const unreadable = "The shared tiler could not read this collection's file. It may not be public, or not a cloud-optimized GeoTIFF.";
   assert.deepEqual(await fromFile("huge"), { available: false, reason: unreadable }, "an oversized statistics reply is not read");
   assert.deepEqual(await fromFile("odd"), { available: false, reason: unreadable }, "statistics that are not numbers are refused");
+  assert.deepEqual(await fromFile("dropped"), { available: false, reason: unreadable }, "a tiler that drops the reply halfway is not drawn");
   const notPublic = { available: false, reason: `The collection's file is at an address ${NOT_ALLOWED}, so the shared tiler is not given it.` };
   const before = statisticsAsked().length;
   assert.deepEqual(await fromFile("private"), notPublic);
