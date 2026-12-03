@@ -16,9 +16,10 @@ import {
 import { publish } from "./events.ts";
 import { NO_SESSION, readSelection, readSession, saveSelection, saveSession, startSession } from "./sessions.ts";
 import { getJson } from "./stac.ts";
-import { lineOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
+import { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
+To say what a catalog holds, call search_collections without a query.
 open_view opens the view on one catalog and returns a session id. Pass it as session to every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
 After that, change what the view shows only with update_view, never with a second open_view: another collection, day, area or saved catalog.
 If a tool says the session is unknown or expired, call open_view again.
@@ -49,11 +50,11 @@ export function createServer(eventsOrigin: string): McpServer {
   server.registerTool(
     "search_collections",
     {
-      title: "Search datasets",
+      title: "Search or summarize datasets",
       description:
-        "Find datasets by keyword in the catalog the chat's view is on, or in a saved catalog, NASA VEDA when none is named. Best match first, with ids, date ranges and areas. Shows nothing to the user. Use one or two short keywords (e.g. 'no2', 'fire', 'precipitation').",
+        "Without a query, says what a catalog holds: how many datasets, time span, global or regional, frequent title words. Use it to summarize a catalog. With one or two short keywords (e.g. 'no2', 'fire'), finds datasets, best match first, with ids, date ranges and areas. Works on the catalog the chat's view is on, or a saved catalog, NASA VEDA when none is named. Shows nothing to the user.",
       inputSchema: {
-        query: z.string().max(200).describe("One or two keywords"),
+        query: z.string().max(200).optional().describe("One or two keywords. Leave out for an overview of the catalog"),
         session: SESSION.optional().describe("Session id from open_view, to search the catalog its view is on. Leave out before a view is open"),
         catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA or when passing a session"),
       },
@@ -66,7 +67,13 @@ export function createServer(eventsOrigin: string): McpServer {
       if (typeof catalog === "string") return fail(catalog);
       const read = await summaryOf(catalog);
       if (typeof read === "string") return fail(read);
-      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      if (words.length === 0) {
+        return reply(
+          "search_collections",
+          `${catalog.title} has ${read.collections.length} collections.${read.notes} ${overviewOf(read.collections)}\nSearch with a keyword for ids and dates.`,
+        );
+      }
       const hits = read.collections
         .map((c) => {
           const text = `${c.id} ${c.title} ${c.text}`.toLowerCase();
@@ -92,7 +99,7 @@ export function createServer(eventsOrigin: string): McpServer {
     {
       title: "Open the view",
       description:
-        "Open the one view of this chat on a catalog, with its collections listed for the user to pick from. Call it once per chat. It returns the session id for every later call. To change what an open view shows, call update_view instead.",
+        "Open the one view of this chat on a catalog, with its collections listed for the user to pick from, and get a short overview of the catalog. Call it once per chat. It returns the session id for every later call. To change what an open view shows, call update_view instead.",
       inputSchema: {
         catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA"),
         session: SESSION.optional().describe("Leave out. Only set when this chat already has a session"),
@@ -111,7 +118,7 @@ export function createServer(eventsOrigin: string): McpServer {
       return {
         ...reply(
           "open_view",
-          `Session ${session}. Pass it as session to every later tool call in this chat.${already ? " A view was already open in this chat, so call update_view next time." : ""} The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
+          `Session ${session}. Pass it as session to every later tool call in this chat.${already ? " A view was already open in this chat, so call update_view next time." : ""} The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} ${overviewOf(read.collections)} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
         ),
         structuredContent: {
           session,

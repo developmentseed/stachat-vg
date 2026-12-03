@@ -40,15 +40,37 @@ const plain =(value: unknown, max: number) =>
     .trim()
     .slice(0, max);
 
+const isGlobal = (bbox: number[]) => bbox[2] - bbox[0] >= 350;
+
 export function lineOf(c: CollectionSummary): string {
   const dates = c.start ? `${c.start} to ${c.end ?? "now"}` : "No dates";
-  const [west, , east] = c.bbox ?? [];
   const area = !c.bbox
     ? "Area unknown"
-    : east - west >= 350
+    : isGlobal(c.bbox)
       ? "Global"
       : `Area [${c.bbox.map((v) => Math.round(v * 10) / 10).join(", ")}]`;
   return `${c.id}: ${c.title}. ${dates}. ${area}.`;
+}
+
+const FILLER = new Set("the and for from with over per into via data dataset datasets product products version".split(" "));
+
+export function overviewOf(collections: CollectionSummary[]): string {
+  const starts = collections.flatMap((c) => c.start ?? []).sort();
+  const ends = collections.filter((c) => c.start).map((c) => c.end);
+  const span = starts.length
+    ? `Dated ${starts[0]} to ${ends.includes(null) ? "now" : ends.sort().at(-1)}`
+    : "No dates";
+  const global = collections.filter((c) => c.bbox && isGlobal(c.bbox)).length;
+  const unknown = collections.filter((c) => !c.bbox).length;
+  const counts = new Map<string, number>();
+  for (const c of collections) {
+    const words = new Set(c.title.toLowerCase().split(/[^a-z0-9]+/));
+    for (const w of words) {
+      if (w.length >= 3 && w.length <= 30 && !/^\d+$/.test(w) && !FILLER.has(w)) counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 25);
+  return `${span}. ${global} global, ${collections.length - global - unknown} regional${unknown ? `, ${unknown} with no area` : ""}.${top.length ? ` Most frequent words in titles: ${top.map(([w, n]) => `${w} (${n})`).join(", ")}.` : ""}`;
 }
 
 function toSummary(c: Record<string, unknown>) {
