@@ -33,12 +33,12 @@ const many = Array.from({ length: 500 }, (_, i) => ({
 assert.ok(overviewOf(many).length < 1500, "the overview of a large catalog stays short");
 assert.equal(
   overviewOf([
-    { ...many[0], title: "Fire fire data of 2020", start: "2001-05-01", end: "2010-01-01", bbox: [-180, -90, 180, 90] },
+    { ...many[0], title: "Fire fire data of 2020 Énergie", start: "2001-05-01", end: "2010-01-01", bbox: [-180, -90, 180, 90] },
     { ...many[1], title: "NO2 and fire", start: "1999-01-01", end: "2005-01-01", bbox: [1, 2, 3, 4] },
     { ...many[2], title: "NO2" },
   ]),
-  "Dated 1999-01-01 to 2010-01-01. 1 global, 1 regional, 1 with no area. Most frequent words in titles: fire (2), no2 (2).",
-  "words counted once per title, filler, short words and years left out",
+  "Dated 1999-01-01 to 2010-01-01. 1 global, 1 regional, 1 with no area. Most frequent words in titles: fire (2), no2 (2), énergie (1).",
+  "words counted once per title, accents kept, filler, short words and years left out",
 );
 
 const collection = (id: string, description: string, bbox = [-180, -90, 180, 90]) => ({

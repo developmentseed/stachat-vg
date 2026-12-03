@@ -64,7 +64,7 @@ export function overviewOf(collections: CollectionSummary[]): string {
   const unknown = collections.filter((c) => !c.bbox).length;
   const counts = new Map<string, number>();
   for (const c of collections) {
-    const words = new Set(c.title.toLowerCase().split(/[^a-z0-9]+/));
+    const words = new Set(c.title.toLowerCase().split(/[^\p{L}\p{N}]+/u));
     for (const w of words) {
       if (w.length >= 3 && w.length <= 30 && !/^\d+$/.test(w) && !FILLER.has(w)) counts.set(w, (counts.get(w) ?? 0) + 1);
     }
