@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { mapLimit, request, retryDelay } from "./request.js";
+
+const now = Date.parse("2026-11-27T12:00:00Z");
+assert.equal(retryDelay("2", 0, now), 2000);
+assert.equal(retryDelay(null, 0, now), 1000);
+assert.equal(retryDelay(null, 1, now), 2000);
+assert.equal(retryDelay("100", 0, now), 10_000, "capped");
+assert.equal(retryDelay("Fri, 27 Nov 2026 12:00:03 GMT", 0, now), 3000);
+assert.equal(retryDelay("garbage", 1, now), 2000, "unparseable falls back to backoff");
+
+const agents = new Set<string>();
+const hits: Record<string, number> = {};
+const arrivals: { host: string; at: number }[] = [];
+let inFlight = 0;
+let peak = 0;
+
+const server = http.createServer((req, res) => {
+  const path = req.url ?? "";
+  agents.add(req.headers["user-agent"] ?? "");
+  arrivals.push({ host: req.headers.host ?? "", at: Date.now() });
+  hits[path] = (hits[path] ?? 0) + 1;
+  if (path === "/flaky" && hits[path] < 3) {
+    res.writeHead(429, { "retry-after": "1" }).end();
+    return;
+  }
+  if (path === "/busy") {
+    res.writeHead(503).end();
+    return;
+  }
+  // Slow answers, so that without the cap five requests would overlap.
+  const counted = req.headers.host?.startsWith("127.0.0.1") ?? false;
+  if (counted) peak = Math.max(peak, ++inFlight);
+  setTimeout(() => {
+    if (counted) inFlight--;
+    res.end(path);
+  }, 1000);
+});
+await new Promise<void>((resolve) => server.listen(0, resolve));
+const { port } = server.address() as { port: number };
+const base = `http://127.0.0.1:${port}`;
+
+// Concurrency cap, per-host spacing, and a second host that does not wait
+const paths = Array.from({ length: 10 }, (_, i) => `/item-${i}`);
+const begun = Date.now();
+const [bodies, otherHostAt] = await Promise.all([
+  mapLimit(paths, 4, async (p) => (await request(`${base}${p}`)).text()),
+  request(`http://localhost:${port}/other`).then(() => arrivals.find((a) => a.host.startsWith("localhost"))?.at ?? Infinity),
+]);
+assert.deepEqual(bodies, paths, "results keep input order");
+assert.ok(peak <= 4, `peak in flight was ${peak}`);
+const starts = arrivals.filter((a) => a.host.startsWith("127.0.0.1")).map((a) => a.at);
+const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+assert.ok(Math.min(...gaps) >= 150, `smallest gap between starts was ${Math.min(...gaps)} ms`);
+assert.ok(otherHostAt - begun < 150, `other host waited ${otherHostAt - begun} ms`);
+
+// Refused twice with Retry-After: 1, then answers
+let start = Date.now();
+const flaky = await request(`${base}/flaky`);
+assert.equal(flaky.status, 200);
+assert.equal(hits["/flaky"], 3);
+assert.ok(Date.now() - start >= 2000, "waited for Retry-After twice");
+
+// Always busy, no header: backs off 1 s then 2 s, then gives up
+start = Date.now();
+const busy = await request(`${base}/busy`);
+assert.equal(busy.status, 503);
+assert.equal(hits["/busy"], 3);
+assert.ok(Date.now() - start >= 3000, "backed off 1 s then 2 s");
+
+assert.deepEqual([...agents], ["stachat/0.0.0 (+https://github.com/vgeorge/stachat)"]);
+console.log(`ok: peak ${peak} in flight, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, agent ${[...agents][0]}`);
+server.close();
