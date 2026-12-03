@@ -45,7 +45,7 @@ All optional, read from the environment.
 | Variable | Effect |
 | --- | --- |
 | `PORT` | Port of the HTTP transport |
-| `STACHAT_DATA_DIR` | Folder for saved catalogs and cached summaries, the source folder when unset |
+| `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions and selections, the source folder when unset |
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>`, so only people with the full address reach it |
 | `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to, local ones only when unset |
 | `STACHAT_FIXED_CATALOGS` | When set, the tools that add and remove catalogs are left out |

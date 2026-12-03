@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -10,7 +11,15 @@ import {
   readCatalogs,
   updateCatalogs,
 } from "./catalogs.ts";
+import { NO_SESSION, readSelection, readSession, saveSelection, startSession } from "./sessions.ts";
 import { lineOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
+
+const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
+open_view opens the view on one catalog and returns a session id. Pass it as session to every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
+If a tool says the session is unknown or expired, call open_view again.
+Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
+
+const SESSION = z.string().max(100).describe("Session id from the open_view result");
 
 function reply(tool: string, modelText: string): CallToolResult {
   console.error(`tool=${tool} model_chars=${modelText.length}`);
@@ -22,22 +31,25 @@ function fail(text: string): CallToolResult {
 }
 
 export function createServer(): McpServer {
-  const server = new McpServer({ name: "stachat", version: "0.0.0" });
+  const server = new McpServer({ name: "stachat", version: "0.0.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
     "search_collections",
     {
       title: "Search datasets",
       description:
-        "Find datasets by keyword in a saved catalog, NASA VEDA when none is named. Best match first, with ids, date ranges and areas. Shows nothing to the user. Use one or two short keywords (e.g. 'no2', 'fire', 'precipitation').",
+        "Find datasets by keyword in the catalog the chat's view is on, or in a saved catalog, NASA VEDA when none is named. Best match first, with ids, date ranges and areas. Shows nothing to the user. Use one or two short keywords (e.g. 'no2', 'fire', 'precipitation').",
       inputSchema: {
         query: z.string().max(200).describe("One or two keywords"),
-        catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA"),
+        session: SESSION.optional().describe("Session id from open_view, to search the catalog its view is on. Leave out before a view is open"),
+        catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA or when passing a session"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ query, catalog: wanted }): Promise<CallToolResult> => {
-      const catalog = await findCatalog(wanted);
+    async ({ query, session, catalog: wanted }): Promise<CallToolResult> => {
+      const state = session === undefined ? null : await readSession(session);
+      if (session !== undefined && !state) return fail(NO_SESSION);
+      const catalog = await findCatalog(state?.catalog ?? wanted);
       if (typeof catalog === "string") return fail(catalog);
       const read = await summaryOf(catalog);
       if (typeof read === "string") return fail(read);
@@ -58,6 +70,63 @@ export function createServer(): McpServer {
         "search_collections",
         `In ${catalog.title}:${read.notes}\n${hits.map(lineOf).join("\n")}\nPick the best one and a date yourself, show it, then name the others in one sentence. For a place, prefer a Global dataset: a regional area can be the box around a few small sites, with no data in between.`,
       );
+    },
+  );
+
+  server.registerTool(
+    "open_view",
+    {
+      title: "Open the view",
+      description:
+        "Open the one view of this chat on a catalog, with its collections listed for the user to pick from. Call it once per chat. It returns the session id for every later call.",
+      inputSchema: {
+        catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ catalog: wanted }): Promise<CallToolResult> => {
+      const catalog = await findCatalog(wanted);
+      if (typeof catalog === "string") return fail(catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail(read);
+      const session = await startSession(catalog.url);
+      return {
+        ...reply(
+          "open_view",
+          `Session ${session}. Pass it as session to every later tool call in this chat. The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
+        ),
+        structuredContent: { session, catalog, collections: read.collections.map(({ text, ...c }) => c) },
+      };
+    },
+  );
+
+  registerAppTool(
+    server,
+    "report_selection",
+    {
+      title: "Report a selection",
+      description: "Store what the user picked in the view. Called by the view.",
+      inputSchema: { session: SESSION, text: z.string().max(1000) },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session, text }): Promise<CallToolResult> => {
+      if (!(await readSession(session))) return fail(NO_SESSION);
+      await saveSelection(session, text);
+      return reply("report_selection", "saved");
+    },
+  );
+
+  server.registerTool(
+    "get_selection",
+    {
+      title: "Read the user's selection",
+      description: "Read what the user last picked in the view. Call it when the user sends a message after picking something.",
+      inputSchema: { session: SESSION },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ session }): Promise<CallToolResult> => {
+      if (!(await readSession(session))) return fail(NO_SESSION);
+      return reply("get_selection", (await readSelection(session)) || "Nothing selected yet. Ask the user to pick a collection in the view.");
     },
   );
 
