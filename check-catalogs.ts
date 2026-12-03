@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readCollections } from "./stac.ts";
+
+const collection = (id: string) => ({ type: "Collection", id, links: [] });
+const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body) });
+
+const routes: Record<string, (url: URL) => { status: number; body: string }> = {
+  "/api": () => json({ type: "Catalog", links: [{ rel: "data", href: "/api/collections" }] }),
+  "/api/collections": (url) =>
+    json(
+      url.searchParams.get("page") === "2"
+        ? { collections: [collection("c")], links: [] }
+        : { collections: [collection("a"), collection("b")], links: [{ rel: "next", href: "/api/collections?page=2" }] },
+    ),
+  "/strict": () => json({ type: "Catalog", links: [{ rel: "data", href: "/strict/collections" }] }),
+  "/strict/collections": (url) =>
+    url.searchParams.has("limit") ? { status: 400, body: "" } : json({ collections: [collection("s")], links: [] }),
+  "/odd": () => json({ type: "Catalog", links: [{ rel: "data", href: "/odd/collections" }] }),
+  "/odd/collections": () => json({ collections: {}, links: [{ rel: "next", href: "http://[bad" }] }),
+  "/endless": () => json({ type: "Catalog", links: [{ rel: "data", href: "/endless/collections" }] }),
+  "/endless/collections": (url) => {
+    const page = Number(url.searchParams.get("page") ?? 0);
+    return json({
+      collections: Array.from({ length: 100 }, (_, i) => collection(`e${page}-${i}`)),
+      links: [{ rel: "next", href: `/endless/collections?page=${page + 1}` }],
+    });
+  },
+  "/static/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "x/collection.json" },
+        { rel: "child", href: "sub/catalog.json" },
+        { rel: "child", href: "broken.json" },
+        { rel: "child", href: "http://[bad" },
+        null,
+      ],
+    }),
+  "/static/x/collection.json": () => json(collection("x")),
+  "/static/sub/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "y/collection.json" },
+        { rel: "child", href: "../x/collection.json" },
+      ],
+    }),
+  "/static/sub/y/collection.json": () => json(collection("y")),
+  "/static/broken.json": () => ({ status: 200, body: "<html>not json</html>" }),
+};
+
+const limits: (string | null)[] = [];
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "", "http://local");
+  if (url.pathname === "/api/collections") limits.push(url.searchParams.get("limit"));
+  const route = routes[url.pathname];
+  if (!route) return void res.writeHead(404).end();
+  const { status, body } = route(url);
+  res.writeHead(status, { "content-type": "application/json" }).end(body);
+});
+await new Promise<void>((resolve) => server.listen(0, resolve));
+const { port } = server.address() as { port: number };
+const base = `http://127.0.0.1:${port}`;
+
+const api = await readCollections(`${base}/api`);
+assert.deepEqual(api?.records.map((r) => r.record.id), ["a", "b", "c"], "follows next links");
+assert.equal(api?.records[0].href, `${base}/api/collections/a`, "href built from the listing when no self link");
+assert.equal(limits[0], "100", "asks for a big first page");
+assert.equal(api?.truncated, false);
+
+const strict = await readCollections(`${base}/strict`);
+assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is refused");
+
+const odd = await readCollections(`${base}/odd`);
+assert.deepEqual(odd?.records, [], "a listing that is not an array and a malformed next link read as no collections");
+
+const endless = await readCollections(`${base}/endless`);
+assert.equal(endless?.records.length, 500, "stops at the collection cap");
+assert.equal(endless?.truncated, true);
+
+const walked = await readCollections(`${base}/static/catalog.json`);
+assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks sub-catalogs, skips broken and malformed children, lists a repeat link once");
+assert.equal(walked?.records.find((r) => r.record.id === "y")?.href, `${base}/static/sub/y/collection.json`);
+assert.equal(walked?.truncated, false);
+
+assert.equal(await readCollections(`${base}/missing`), null, "a 404 root reads as nothing");
+
+console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}`);
+server.close();
