@@ -20,6 +20,10 @@ const routes: Record<string, (url: URL) => { status: number; body: string; heade
     }),
   "/partly/ok/collection.json": () => json(collection("ok")),
   "/partly/busy/collection.json": refuse,
+  "/slow/catalog.json": () => json({ type: "Catalog", links: [{ rel: "child", href: "/partly/ok/collection.json" }, { rel: "child", href: "/hanging" }] }),
+  "/stuck/catalog.json": () => json({ type: "Catalog", links: [{ rel: "child", href: "/hanging" }] }),
+  "/sluggish": () => json({ type: "Catalog", links: [{ rel: "data", href: "/sluggish/collections" }] }),
+  "/sluggish/collections": (url) => (url.searchParams.has("limit") ? null : json({ collections: [collection("s")], links: [] })),
   "/api": () => json({ type: "Catalog", links: [{ rel: "data", href: "/api/collections" }] }),
   "/api/collections": (url) =>
     json(
@@ -92,7 +96,7 @@ const strict = await readCollections(`${base}/strict`);
 assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is rejected");
 
 const busy = await readCollections(`${base}/busy`);
-assert.deepEqual(busy, { records: [], truncated: true, refused: true }, "a refused big page is reported as refused");
+assert.deepEqual(busy, { records: [], truncated: true, refused: true, timedOut: false }, "a refused big page is reported as refused");
 assert.equal(requestsTo("/busy/collections").filter((url) => !url.searchParams.has("limit")).length, 0, "no fallback page from a refusing server");
 
 const odd = await readCollections(`${base}/odd`);
@@ -115,6 +119,13 @@ assert.deepEqual(await readCollections(`${base}/refusing`), { records: [], trunc
 const partly = await readCollections(`${base}/partly/catalog.json`);
 assert.deepEqual(partly?.records.map((r) => r.record.id), ["ok"]);
 assert.equal(partly?.refused, true, "a refused child is reported");
+
+const slow = await readCollections(`${base}/slow/catalog.json`, 500);
+assert.deepEqual(slow?.records.map((r) => r.record.id), ["ok"]);
+assert.deepEqual([slow?.refused, slow?.timedOut], [false, true], "a timed-out child is reported apart from a refusal");
+assert.equal((await readCollections(`${base}/stuck/catalog.json`, 500))?.refused, true, "a walk where every child times out reads as busy");
+assert.equal((await readCollections(`${base}/sluggish`, 500))?.refused, true, "a timed-out big page reads as busy");
+assert.equal(requestsTo("/sluggish/collections").length, 1, "no fallback page after a timed-out big page");
 
 const timedOut = { refused: false, timedOut: false };
 assert.equal(await getJson(`${base}/hanging`, timedOut, 200), null);
