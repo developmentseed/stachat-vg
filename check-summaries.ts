@@ -8,7 +8,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
-const { writeCatalogs } = await import("./catalogs.ts");
+const { updateCatalogs } = await import("./catalogs.ts");
 const { lineOf, SLOW_DOWN } = await import("./summaries.ts");
 const { createServer } = await import("./server.ts");
 
@@ -54,7 +54,7 @@ const server = http.createServer((req, res) => {
 await new Promise<void>((resolve) => server.listen(0, resolve));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
-await writeCatalogs([
+await updateCatalogs(() => [
   { url: `${base}/catalog.json`, title: "Local test" },
   { url: `${base}/refusing.json`, title: "Refusing" },
 ]);

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import PQueue from "p-queue";
 import { request, RETRY_STATUS } from "./request.ts";
 
 export interface Catalog {
@@ -13,13 +14,23 @@ export const DEFAULT_CATALOG: Catalog = { url: "https://openveda.cloud/api/stac"
 export const DATA_DIR = process.env.STACHAT_DATA_DIR ?? import.meta.dirname;
 const catalogsFile = path.join(DATA_DIR, ".catalogs.json");
 
-export const readCatalogs = (): Promise<Catalog[]> => fs.readFile(catalogsFile, "utf-8").then(JSON.parse, () => []);
+export const readCatalogs = (): Promise<Catalog[]> =>
+  fs.readFile(catalogsFile, "utf-8").then(JSON.parse, (e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  });
 
-export async function writeCatalogs(catalogs: Catalog[]) {
-  const temporary = `${catalogsFile}.${process.pid}.tmp`;
-  await fs.writeFile(temporary, JSON.stringify(catalogs, null, 2));
-  await fs.rename(temporary, catalogsFile);
-}
+const writes = new PQueue({ concurrency: 1 });
+
+// Reads the saved list right before writing, one change at a time, so parallel calls do not drop each other's change.
+export const updateCatalogs = (change: (catalogs: Catalog[]) => Catalog[]): Promise<Catalog[]> =>
+  writes.add(async () => {
+    const next = change(await readCatalogs());
+    const temporary = `${catalogsFile}.${process.pid}.tmp`;
+    await fs.writeFile(temporary, JSON.stringify(next, null, 2));
+    await fs.rename(temporary, catalogsFile);
+    return next;
+  });
 
 export const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
 export const listCatalogsText = (catalogs: Catalog[]) =>
@@ -38,12 +49,10 @@ export async function findCatalog(wanted?: string): Promise<Catalog | string> {
   );
 }
 
-const isTimeout = (e: unknown) => e instanceof Error && e.name === "TimeoutError";
-
 // A STAC API landing page and a static catalog root both carry `stac_version` and `links`: https://github.com/radiantearth/stac-spec/blob/master/catalog-spec/catalog-spec.md
 export async function fetchCatalogTitle(url: string, timeoutMs = 10_000): Promise<{ title: string } | "busy" | null> {
   const res = await request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) }).catch(
-    (e: unknown) => (isTimeout(e) ? "busy" : null),
+    (e: unknown) => (e instanceof Error && e.name === "TimeoutError" ? "busy" : null),
   );
   if (res === "busy" || res === null) return res;
   if (RETRY_STATUS.has(res.status)) {
