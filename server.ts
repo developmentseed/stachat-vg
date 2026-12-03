@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
+  type Catalog,
   DEFAULT_CATALOG,
   fetchCatalogTitle,
   findCatalog,
@@ -44,6 +45,11 @@ function reply(tool: string, modelText: string): CallToolResult {
 function fail(text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
+
+const listing = <T extends { text: string; href: string }>(catalog: Catalog, collections: T[]) => ({
+  catalog,
+  collections: collections.map(({ text, href, ...c }) => c),
+});
 
 export function createServer(eventsOrigin: string): McpServer {
   const server = new McpServer({ name: "stachat", version: "0.0.0" }, { instructions: INSTRUCTIONS });
@@ -121,12 +127,7 @@ export function createServer(eventsOrigin: string): McpServer {
           "open_view",
           `Session ${session}. Pass it as session to every later tool call in this chat.${already ? " A view was already open in this chat, so call update_view next time." : ""} The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} ${overviewOf(read.collections)} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
         ),
-        structuredContent: {
-          session,
-          catalog,
-          collections: read.collections.map(({ text, href, ...c }) => c),
-          events: `${eventsOrigin}/events?session=${session}`,
-        },
+        structuredContent: { session, ...listing(catalog, read.collections), events: `${eventsOrigin}/events?session=${session}` },
       };
     },
   );
@@ -242,6 +243,27 @@ export function createServer(eventsOrigin: string): McpServer {
     },
   );
 
+  registerAppTool(
+    server,
+    "list_collections",
+    {
+      title: "List a catalog's collections",
+      description: "The collections of the session's catalog, for the view to list after update_view switches catalogs. Called by the view.",
+      inputSchema: { session: SESSION },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail(NO_SESSION);
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail(catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail(read);
+      return { ...reply("list_collections", `${read.collections.length} collections of ${catalog.title}.`), structuredContent: listing(catalog, read.collections) };
+    },
+  );
+
   registerAppResource(server, "STAC catalog view", VIEW_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => {
     const html = await fs.readFile(VIEW_FILE, "utf-8").catch(() => {
       throw new Error(`The view is not built, ${VIEW_FILE} is missing. Run npm run build.`);
@@ -252,7 +274,7 @@ export function createServer(eventsOrigin: string): McpServer {
           uri: VIEW_URI,
           mimeType: RESOURCE_MIME_TYPE,
           text: html,
-          _meta: { ui: { csp: { resourceDomains: ["https://server.arcgisonline.com"] } } },
+          _meta: { ui: { csp: { connectDomains: [eventsOrigin], resourceDomains: ["https://server.arcgisonline.com"] } } },
         },
       ],
     };

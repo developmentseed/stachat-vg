@@ -131,6 +131,10 @@ try {
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", datetime: "2020-03-01" });
   await update({ bbox: [-10, 35, 30, 60] });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection");
+  const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[] };
+  assert.deepEqual(listed.catalog, local, "the view lists the session's catalog");
+  assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
+  assert.match(text(await call("list_collections", { session: crypto.randomUUID() })), /Call open_view again/);
   await update({ catalog: "other" });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
@@ -157,4 +161,4 @@ try {
   await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
