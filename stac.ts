@@ -1,15 +1,14 @@
-import { mapLimit, request } from "./request.ts";
+import { mapLimit, request, RETRY_STATUS } from "./request.ts";
 
-interface StacRecord {
-  type?: unknown;
-  id?: unknown;
-  links?: unknown;
-  collections?: unknown;
-}
+type StacRecord = Record<string, unknown>;
 
-interface Found {
+export interface Found {
   record: StacRecord;
   href: string;
+}
+
+interface Progress {
+  refused: boolean;
 }
 
 const MAX_COLLECTIONS = 500;
@@ -17,13 +16,14 @@ const MAX_DEPTH = 3;
 const MAX_FETCHES = 200;
 const MAX_PARALLEL = 4;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is StacRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const getJson = (url: string): Promise<StacRecord | null> =>
+const getJson = (url: string, progress: Progress): Promise<StacRecord | null> =>
   request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) })
     .then(async (res) => {
       if (!res.ok) {
+        progress.refused ||= RETRY_STATUS.has(res.status);
         await res.body?.cancel();
         return null;
       }
@@ -48,14 +48,18 @@ const linksTo = (record: StacRecord, rel: string, base: string) =>
 const linkTo = (record: StacRecord, rel: string, base: string) => linksTo(record, rel, base)[0] ?? null;
 
 // An API lists collections in pages at its `data` link, a static catalog as `child` links: https://github.com/radiantearth/stac-api-spec/blob/main/collections/README.md
-export async function readCollections(url: string): Promise<{ records: Found[]; truncated: boolean } | null> {
-  const root = await getJson(url);
-  if (!root) return null;
+export async function readCollections(
+  url: string,
+): Promise<{ records: Found[]; truncated: boolean; refused: boolean } | null> {
+  const progress = { refused: false };
+  const root = await getJson(url, progress);
+  if (!root) return progress.refused ? { records: [], truncated: true, refused: true } : null;
   const page = linkTo(root, "data", url);
-  return page ? readPages(page) : walkChildren(root, url);
+  const read = page ? await readPages(page, progress) : await walkChildren(root, url, progress);
+  return { ...read, refused: progress.refused };
 }
 
-async function readPages(first: string) {
+async function readPages(first: string, progress: Progress) {
   const listing = new URL(first);
   listing.search = "";
   const hrefOf = (c: StacRecord) =>
@@ -64,18 +68,18 @@ async function readPages(first: string) {
   const bigPage = new URL(first);
   if (!bigPage.searchParams.has("limit")) bigPage.searchParams.set("limit", "100");
   // Some APIs reject `limit`, and those get their default page.
-  let body = (await getJson(bigPage.href)) ?? (bigPage.href === first ? null : await getJson(first));
+  let body = (await getJson(bigPage.href, progress)) ?? (bigPage.href === first ? null : await getJson(first, progress));
   let page: string | null = first;
   for (let fetches = 1; body && page && records.length < MAX_COLLECTIONS; fetches++) {
     const listed = Array.isArray(body.collections) ? body.collections.filter(isRecord) : [];
     records.push(...listed.map((record) => ({ record, href: hrefOf(record) })));
     page = linkTo(body, "next", page);
-    body = page && fetches < MAX_FETCHES ? await getJson(page) : null;
+    body = page && fetches < MAX_FETCHES ? await getJson(page, progress) : null;
   }
   return { records: records.slice(0, MAX_COLLECTIONS), truncated: records.length > MAX_COLLECTIONS || page !== null };
 }
 
-async function walkChildren(root: StacRecord, url: string) {
+async function walkChildren(root: StacRecord, url: string, progress: Progress) {
   const records: Found[] = [];
   const seen = new Set<string>();
   let level = linksTo(root, "child", url);
@@ -85,7 +89,7 @@ async function walkChildren(root: StacRecord, url: string) {
     const batch = fresh.slice(0, MAX_FETCHES - seen.size);
     truncated ||= batch.length < fresh.length;
     for (const href of batch) seen.add(href);
-    const fetched = await mapLimit(batch, MAX_PARALLEL, async (href) => ({ href, record: await getJson(href) }));
+    const fetched = await mapLimit(batch, MAX_PARALLEL, async (href) => ({ href, record: await getJson(href, progress) }));
     level = [];
     for (const { href, record } of fetched) {
       if (record?.type === "Collection") records.push({ record, href });

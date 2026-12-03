@@ -5,7 +5,20 @@ import { readCollections } from "./stac.ts";
 const collection = (id: string) => ({ type: "Collection", id, links: [] });
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body) });
 
-const routes: Record<string, (url: URL) => { status: number; body: string }> = {
+const refuse = () => ({ status: 429, body: "", headers: { "retry-after": "0" } });
+
+const routes: Record<string, (url: URL) => { status: number; body: string; headers?: Record<string, string> }> = {
+  "/refusing": refuse,
+  "/partly/catalog.json": () =>
+    json({
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "ok/collection.json" },
+        { rel: "child", href: "busy/collection.json" },
+      ],
+    }),
+  "/partly/ok/collection.json": () => json(collection("ok")),
+  "/partly/busy/collection.json": refuse,
   "/api": () => json({ type: "Catalog", links: [{ rel: "data", href: "/api/collections" }] }),
   "/api/collections": (url) =>
     json(
@@ -56,8 +69,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/collections") limits.push(url.searchParams.get("limit"));
   const route = routes[url.pathname];
   if (!route) return void res.writeHead(404).end();
-  const { status, body } = route(url);
-  res.writeHead(status, { "content-type": "application/json" }).end(body);
+  const { status, body, headers } = route(url);
+  res.writeHead(status, { "content-type": "application/json", ...headers }).end(body);
 });
 await new Promise<void>((resolve) => server.listen(0, resolve));
 const { port } = server.address() as { port: number };
@@ -85,6 +98,12 @@ assert.equal(walked?.records.find((r) => r.record.id === "y")?.href, `${base}/st
 assert.equal(walked?.truncated, false);
 
 assert.equal(await readCollections(`${base}/missing`), null, "a 404 root reads as nothing");
+assert.equal(api?.refused, false);
 
-console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}`);
+assert.deepEqual(await readCollections(`${base}/refusing`), { records: [], truncated: true, refused: true }, "a refusing root is told apart from a missing one");
+const partly = await readCollections(`${base}/partly/catalog.json`);
+assert.deepEqual(partly?.records.map((r) => r.record.id), ["ok"]);
+assert.equal(partly?.refused, true, "a refused child is reported");
+
+console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}, refusals reported`);
 server.close();

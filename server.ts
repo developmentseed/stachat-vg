@@ -1,10 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEFAULT_CATALOG, fetchCatalogTitle, listCatalogsText, normalizeUrl, readCatalogs, writeCatalogs } from "./catalogs.ts";
-
-const SLOW_DOWN =
-  "The catalog is busy or did not answer in time, even after waiting. Tell the user and do not call it again for a few minutes.";
+import {
+  DEFAULT_CATALOG,
+  fetchCatalogTitle,
+  findCatalog,
+  listCatalogsText,
+  normalizeUrl,
+  readCatalogs,
+  writeCatalogs,
+} from "./catalogs.ts";
+import { lineOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 function reply(tool: string, modelText: string, viewData?: Record<string, unknown>): CallToolResult {
   console.error(`tool=${tool} model_chars=${modelText.length} view_chars=${viewData ? JSON.stringify(viewData).length : 0}`);
@@ -17,6 +23,43 @@ function fail(text: string): CallToolResult {
 
 export function createServer(): McpServer {
   const server = new McpServer({ name: "stachat", version: "0.0.0" });
+
+  server.registerTool(
+    "search_collections",
+    {
+      title: "Search datasets",
+      description:
+        "Find datasets by keyword in a saved catalog, NASA VEDA when none is named. Best match first, with ids, date ranges and areas. Shows nothing to the user. Use one or two short keywords (e.g. 'no2', 'fire', 'precipitation').",
+      inputSchema: {
+        query: z.string().max(200).describe("One or two keywords"),
+        catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ query, catalog: wanted }): Promise<CallToolResult> => {
+      const catalog = await findCatalog(wanted);
+      if (typeof catalog === "string") return fail(catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail(read);
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = read.collections
+        .map((c) => {
+          const text = `${c.id} ${c.title} ${c.text}`.toLowerCase();
+          return { c, score: words.filter((w) => text.includes(w)).length };
+        })
+        .filter((h) => h.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6)
+        .map((h) => h.c);
+      if (hits.length === 0) {
+        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try other keywords.${read.notes}`);
+      }
+      return reply(
+        "search_collections",
+        `In ${catalog.title}:${read.notes}\n${hits.map(lineOf).join("\n")}\nPick the best one and a date yourself, show it, then name the others in one sentence. For a place, prefer a Global dataset: a regional area can be the box around a few small sites, with no data in between.`,
+      );
+    },
+  );
 
   server.registerTool(
     "list_catalogs",

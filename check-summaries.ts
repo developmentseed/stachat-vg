@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import http from "node:http";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+
+const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+process.env.STACHAT_DATA_DIR = dataDir;
+const { writeCatalogs } = await import("./catalogs.ts");
+const { lineOf, SLOW_DOWN } = await import("./summaries.ts");
+const { createServer } = await import("./server.ts");
+
+assert.equal(
+  lineOf({ id: "fires", title: "Fires", bbox: [-180, -90, 180, 90], start: "2020-01-01", end: null, href: "" }),
+  "fires: Fires. 2020-01-01 to now. Global.",
+);
+assert.equal(
+  lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, href: "" }),
+  "lake: Lake. No dates. Area [-1.2, 2, 3, 4].",
+);
+
+const collection = (id: string, description: string) => ({
+  type: "Collection",
+  id,
+  title: id.toUpperCase(),
+  description,
+  keywords: ["satellite"],
+  extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [["2020-01-01T00:00:00Z", null]] } },
+  links: [],
+});
+const routes: Record<string, { status: number; body?: unknown; headers?: Record<string, string> }> = {
+  "/catalog.json": {
+    status: 200,
+    body: {
+      type: "Catalog",
+      links: [
+        { rel: "child", href: "burn/collection.json" },
+        { rel: "child", href: "rain/collection.json" },
+      ],
+    },
+  },
+  "/burn/collection.json": { status: 200, body: collection("burn", "Active [fire](https://example.com) detections") },
+  "/rain/collection.json": { status: 200, body: collection("rain", "Daily precipitation") },
+  "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
+};
+let requests = 0;
+const server = http.createServer((req, res) => {
+  requests++;
+  const route = routes[req.url ?? ""] ?? { status: 404 };
+  res.writeHead(route.status, { "content-type": "application/json", ...route.headers }).end(JSON.stringify(route.body ?? {}));
+});
+await new Promise<void>((resolve) => server.listen(0, resolve));
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+await writeCatalogs([
+  { url: `${base}/catalog.json`, title: "Local test" },
+  { url: `${base}/refusing.json`, title: "Refusing" },
+]);
+
+const client = new Client({ name: "check", version: "0.0.0" });
+const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
+const search = async (query: string, catalog: string) =>
+  (await client.callTool({ name: "search_collections", arguments: { query, catalog } })) as CallToolResult;
+const text = (r: CallToolResult) => (r.content[0] as { text: string }).text;
+
+try {
+  const first = await search("fire", "local");
+  assert.match(text(first), /burn: BURN\. 2020-01-01 to now\. Global\./, "matches words in the description, markdown links removed");
+  assert.doesNotMatch(text(first), /rain:/);
+  const sent = requests;
+
+  const second = await search("precipitation", "Local test");
+  assert.match(text(second), /rain: RAIN/);
+  assert.match(text(second), /Read under an hour ago/);
+  assert.equal(requests, sent, "a second search reads the cache, not the catalog");
+
+  const none = await search("snow", "local");
+  assert.match(text(none), /No datasets in Local test match "snow"/);
+
+  const refused = await search("fire", "Refusing");
+  assert.equal(refused.isError, true);
+  assert.equal(text(refused), SLOW_DOWN);
+
+  const unknown = await search("fire", "nowhere");
+  assert.equal(unknown.isError, true);
+  assert.match(text(unknown), /is not a saved catalog/);
+} finally {
+  await client.close();
+  server.close();
+  await fs.rm(dataDir, { recursive: true });
+}
+
+console.log("ok: lineOf, keyword search over a local catalog, cache reused, slow-down and unknown catalog refused");
