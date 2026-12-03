@@ -90,7 +90,8 @@ async function firstItem(record: Record<string, unknown>, href: string, get: (ur
   const page = linkTo(record, "items", href);
   if (!page) {
     const one = Object.keys(query).length ? null : linkTo(record, "item", href);
-    return one ? ((await get(one)) ?? undefined) : undefined;
+    const read = one ? await get(one) : null;
+    return isRecord(read) ? { ...read, links: [{ rel: "self", href: one }, ...list(read.links)] } : undefined;
   }
   const url = new URL(page);
   url.searchParams.set("limit", "1");
@@ -193,7 +194,8 @@ export async function previewFor(
   const [from, to] = list(list(field(field(record.extent, "temporal"), "interval"))[0]).map(dateOf);
   const span: [string, string] | null =
     record["dashboard:is_periodic"] !== false && from ? [from, to ?? new Date().toISOString().slice(0, 10)] : null;
-  const before = span && datetime ? await firstItem(record, href, get, { datetime: `../${datetime}T23:59:59Z` }) : undefined;
+  const onOrBefore = span && datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
+  const before = onOrBefore ? await firstItem(record, href, get, onOrBefore) : undefined;
   const item = before ? before : await firstItem(record, href, get, {});
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
@@ -205,15 +207,20 @@ export async function previewFor(
       : datetime;
   const collectionBox = corners(list(field(field(record.extent, "spatial"), "bbox"))[0]);
   const itemBox = corners(field(item, "bbox"));
-  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(",") }) : undefined;
+  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...onOrBefore }) : undefined;
   const areaNote = inArea === null ? [NO_DATA_THERE] : [];
   if (fromFile) {
+    if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
+    if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
     const fileItem = inArea || item;
     if (!isRecord(fileItem)) return { available: false, reason: "The collection links no item this server can read, so there is no file to draw." };
     const fileBox = corners(field(fileItem, "bbox"));
     // Web maps stop short of the poles: https://en.wikipedia.org/wiki/Web_Mercator_projection
     if (fileBox && (fileBox[1] > 85.05 || fileBox[3] < -85.05)) {
-      return { available: false, reason: "The collection's first file lies near a pole, outside what the map shows. Give an area to draw a file there." };
+      return {
+        available: false,
+        reason: `The file found lies near a pole, outside what the map shows.${bbox ? "" : " Give an area to draw a file there."}`,
+      };
     }
     const file = await fileTiles(fileItem, linkTo(fileItem, "self", href) ?? href, tiler);
     if (typeof file === "string") return { available: false, reason: file };

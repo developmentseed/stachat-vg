@@ -91,6 +91,7 @@ const files: Record<string, Record<string, unknown>> = {
   huge: { data: tiff(`${web}/huge.tif`) },
   odd: { data: tiff(`${web}/odd.tif`) },
   dropped: { data: tiff(`${web}/dropped.tif`) },
+  crowded: { data: tiff(`${web}/one.tif`) },
   private: { data: tiff("https://10.0.0.1/x.tif") },
   bucket: { data: tiff("s3://a<b/x.tif") },
   pictures: { thumbnail: { href: `${web}/x.png`, type: "image/png" } },
@@ -113,7 +114,8 @@ const asked: string[] = [];
 const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
-  if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items") return res.writeHead(503, { "retry-after": "0" }).end();
+  const busyArea = url.pathname === "/c/crowded/items" && url.searchParams.has("bbox");
+  if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items" || busyArea) return res.writeHead(503, { "retry-after": "0" }).end();
   if (url.searchParams.get("url") === `${web}/dropped.tif`) return res.writeHead(200, { "content-type": "application/json" }).write("{", () => res.destroy());
   const fileId = url.pathname.match(/^\/c\/(\w+)\/items$/)?.[1] ?? "";
   const items =
@@ -169,8 +171,8 @@ try {
   );
   assert.deepEqual(
     asked.filter((a) => a.startsWith("/c/no2")),
-    ["/c/no2", "/c/no2/items?limit=1&datetime=..%2F2030-01-15T23%3A59%3A59Z", "/c/no2/items?limit=1&bbox=0%2C0%2C1%2C1"],
-    "one request for the record, one for the day and one for the area",
+    ["/c/no2", "/c/no2/items?limit=1&datetime=..%2F2030-01-15T23%3A59%3A59Z", "/c/no2/items?limit=1&bbox=0%2C0%2C1%2C1&datetime=..%2F2030-01-15T23%3A59%3A59Z"],
+    "one request for the record, one for the day and one for the area on or before that day",
   );
 
   const listedDrawn = await preview("listed", "2007-06-01");
@@ -232,6 +234,11 @@ try {
   const unreadable = "The shared tiler could not read this collection's file. It may not be public, or not a cloud-optimized GeoTIFF.";
   assert.deepEqual(await fromFile("huge"), { available: false, reason: unreadable }, "an oversized statistics reply is not read");
   assert.deepEqual(await fromFile("odd"), { available: false, reason: unreadable }, "statistics that are not numbers are refused");
+  assert.deepEqual(
+    await previewFor(base, `${base}/c/crowded`, "crowded", undefined, [0, 0, 1, 1], { tiler: `${base}/tiler`, fromFile: true }),
+    { available: false, reason: SLOW_DOWN },
+    "a refused area read does not draw a file from elsewhere",
+  );
   assert.deepEqual(await fromFile("dropped"), { available: false, reason: unreadable }, "a tiler that drops the reply halfway is not drawn");
   const notPublic = { available: false, reason: `The collection's file is at an address ${NOT_ALLOWED}, so the shared tiler is not given it.` };
   const before = statisticsAsked().length;
@@ -246,7 +253,7 @@ try {
   assert.equal(fromStatic.available && fromStatic.datetime, "2019-01-01", "a static catalog's first item link is read");
   assert.deepEqual(
     await fromFile("polar"),
-    { available: false, reason: "The collection's first file lies near a pole, outside what the map shows. Give an area to draw a file there." },
+    { available: false, reason: "The file found lies near a pole, outside what the map shows. Give an area to draw a file there." },
     "a file past the map's latitudes is not drawn",
   );
   assert.deepEqual(await fromFile("pictures"), { available: false, reason: "The collection's item has no GeoTIFF file, so the tiler has nothing to draw." });
