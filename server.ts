@@ -12,7 +12,8 @@ import {
   updateCatalogs,
 } from "./catalogs.ts";
 import { NO_SESSION, readSelection, readSession, saveSelection, startSession } from "./sessions.ts";
-import { lineOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
+import { getJson } from "./stac.ts";
+import { lineOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 open_view opens the view on one catalog and returns a session id. Pass it as session to every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
@@ -95,7 +96,7 @@ export function createServer(): McpServer {
           "open_view",
           `Session ${session}. Pass it as session to every later tool call in this chat. The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
         ),
-        structuredContent: { session, catalog, collections: read.collections.map(({ text, ...c }) => c) },
+        structuredContent: { session, catalog, collections: read.collections.map(({ text, href, ...c }) => c) },
       };
     },
   );
@@ -113,6 +114,33 @@ export function createServer(): McpServer {
       if (!(await readSession(session))) return fail(NO_SESSION);
       await saveSelection(session, text);
       return reply("report_selection", "saved");
+    },
+  );
+
+  registerAppTool(
+    server,
+    "describe_collection",
+    {
+      title: "Describe a collection",
+      description: "Card detail for one collection of the session's catalog. Called by the view.",
+      inputSchema: { session: SESSION, id: z.string().max(200) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session, id }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail(NO_SESSION);
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail(catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail(read);
+      const href = read.collections.find((c) => c.id === id)?.href;
+      if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      const progress = { refused: false, timedOut: false };
+      const record = await getJson(href, progress);
+      if (!record && (progress.refused || progress.timedOut)) return fail(SLOW_DOWN);
+      if (!record || record.id !== id) return fail(`${catalog.title} did not return this collection.`);
+      return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: toDetail(record, href) };
     },
   );
 

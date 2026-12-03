@@ -11,6 +11,7 @@ interface CollectionSummary {
   start: string | null;
   end: string | null;
   text: string;
+  href: string;
 }
 
 interface CachedSummary {
@@ -49,7 +50,7 @@ export function lineOf(c: CollectionSummary): string {
   return `${c.id}: ${c.title}. ${dates}. ${area}.`;
 }
 
-function toSummary(c: Record<string, unknown>): CollectionSummary {
+function toSummary(c: Record<string, unknown>) {
   const extent = c.extent;
   const [start, end] = list(list(field(field(extent, "temporal"), "interval"))[0]);
   const corners = list(list(field(field(extent, "spatial"), "bbox"))[0]);
@@ -113,7 +114,8 @@ const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
     .then(JSON.parse)
     .then((cache: Record<string, CachedSummary>) => (isRecord(cache) ? cache : {}))
     .catch(() => ({}));
-const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary => !!entry && Date.now() - entry.at < SUMMARY_TTL_MS;
+const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary =>
+  !!entry && Date.now() - entry.at < SUMMARY_TTL_MS && entry.collections.every((c) => typeof c.href === "string");
 
 const cacheWrites = new PQueue({ concurrency: 1 });
 
@@ -125,10 +127,11 @@ const cacheSummary = (url: string, entry: CachedSummary) =>
     await replaceFile(summaryCacheFile, JSON.stringify(fresh));
   });
 
-export async function summaryOf(catalog: Catalog): Promise<{ collections: CollectionSummary[]; notes: string } | string> {
+export async function summaryOf(catalog: Catalog): Promise<{ collections: CollectionSummary[]; notes: string; refused: boolean } | string> {
   const cached = (await readSummaryCache())[catalog.url];
   let entry: CachedSummary;
   let notes = "";
+  let refused = false;
   if (isFresh(cached)) {
     entry = cached;
     const hours = Math.floor((Date.now() - entry.at) / 3_600_000);
@@ -137,10 +140,11 @@ export async function summaryOf(catalog: Catalog): Promise<{ collections: Collec
     const read = await readCollections(catalog.url);
     if (!read) return `${catalog.title} did not answer.`;
     if (read.refused && !read.records.length) return SLOW_DOWN;
-    entry = { at: Date.now(), collections: read.records.map(({ record }) => toSummary(record)), truncated: read.truncated };
+    refused = read.refused;
+    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
     else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
-  return { collections: entry.collections, notes };
+  return { collections: entry.collections, notes, refused };
 }
