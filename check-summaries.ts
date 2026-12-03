@@ -66,9 +66,11 @@ const search = async (query: string, catalog: string) =>
   (await client.callTool({ name: "search_collections", arguments: { query, catalog } })) as CallToolResult;
 const text = (r: CallToolResult) => (r.content[0] as { text: string }).text;
 
+await fs.writeFile(path.join(dataDir, ".summary-index.json"), "{ half written");
+
 try {
   const first = await search("fire", "local");
-  assert.match(text(first), /burn: BURN\. 2020-01-01 to now\. Global\./, "matches words in the description, markdown links removed");
+  assert.match(text(first), /burn: BURN\. 2020-01-01 to now\. Global\./, "a broken cache file reads as empty, description words match, markdown links removed");
   assert.doesNotMatch(text(first), /rain:/);
   const sent = requests;
 
@@ -93,4 +95,4 @@ try {
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: lineOf, keyword search over a local catalog, cache reused, slow-down and unknown catalog refused");
+console.log("ok: lineOf, broken cache file recovered, keyword search over a local catalog, cache reused, slow-down and unknown catalog refused");

@@ -69,15 +69,16 @@ function toSummary({ record: c, href }: Found): Indexed {
 }
 
 const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
-  fs.readFile(summaryCacheFile, "utf-8").then(JSON.parse, () => ({}));
-const isFresh = (entry: CachedSummary | undefined, now = Date.now()): entry is CachedSummary =>
-  !!entry && now - entry.at < SUMMARY_TTL_MS;
+  fs.readFile(summaryCacheFile, "utf-8").then(JSON.parse).catch(() => ({}));
+const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary => !!entry && Date.now() - entry.at < SUMMARY_TTL_MS;
 
 async function cacheSummary(url: string, entry: CachedSummary) {
   const all = await readSummaryCache();
   all[url] = entry;
   const fresh = Object.fromEntries(Object.entries(all).filter(([, e]) => isFresh(e)));
-  await fs.writeFile(summaryCacheFile, JSON.stringify(fresh));
+  const temporary = `${summaryCacheFile}.${process.pid}.tmp`;
+  await fs.writeFile(temporary, JSON.stringify(fresh));
+  await fs.rename(temporary, summaryCacheFile);
 }
 
 export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexed[]; notes: string } | string> {

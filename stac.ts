@@ -19,8 +19,8 @@ const MAX_PARALLEL = 4;
 export const isRecord = (value: unknown): value is StacRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const getJson = (url: string, progress: Progress): Promise<StacRecord | null> =>
-  request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) })
+export const getJson = (url: string, progress: Progress, timeoutMs = 15_000): Promise<StacRecord | null> =>
+  request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) })
     .then(async (res) => {
       if (!res.ok) {
         progress.refused ||= RETRY_STATUS.has(res.status);
@@ -30,7 +30,10 @@ const getJson = (url: string, progress: Progress): Promise<StacRecord | null> =>
       const body: unknown = await res.json();
       return isRecord(body) ? body : null;
     })
-    .catch(() => null);
+    .catch((e: unknown) => {
+      progress.refused ||= e instanceof Error && e.name === "TimeoutError";
+      return null;
+    });
 
 const resolve = (href: unknown, base: string) => {
   try {
