@@ -135,7 +135,7 @@ export function createServer(): McpServer {
       const read = await summaryOf(catalog);
       if (typeof read === "string") return fail(read);
       const href = read.collections.find((c) => c.id === id)?.href;
-      if (!href) return fail(`${catalog.title} has no collection with this id.`);
+      if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const progress = { refused: false, timedOut: false };
       const record = await getJson(href, progress);
       if (!record && (progress.refused || progress.timedOut)) return fail(SLOW_DOWN);

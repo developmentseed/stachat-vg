@@ -17,9 +17,9 @@ const routes: Record<string, unknown> = {
   "/catalog.json": { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }] },
   "/burn/collection.json": collection("burn"),
 };
-let busy = false;
+const busy = new Set<string>();
 const server = http.createServer((req, res) => {
-  if (busy) return res.writeHead(503, { "retry-after": "0" }).end();
+  if (busy.has(req.url ?? "")) return res.writeHead(503, { "retry-after": "0" }).end();
   const body = routes[req.url ?? ""];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
 });
@@ -71,15 +71,20 @@ try {
   assert.match(text(await call("describe_collection", { session: crypto.randomUUID(), id: "burn" })), /Call open_view again/);
   routes["/burn/collection.json"] = collection("rain");
   assert.match(text(await call("describe_collection", { session, id: "burn" })), /did not return/, "a record with another id is refused");
-  busy = true;
+  busy.add("/burn/collection.json");
   assert.equal(text(await call("describe_collection", { session, id: "burn" })), SLOW_DOWN, "a refused fetch says the catalog is busy");
-  busy = false;
+  busy.clear();
   routes["/burn/collection.json"] = collection("burn");
   const cacheFile = path.join(dataDir, ".summary-index.json");
   const old = { [local.url]: { at: Date.now(), truncated: false, collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null, text: "" }] } };
   await fs.writeFile(cacheFile, JSON.stringify(old));
   assert.equal((await call("describe_collection", { session, id: "burn" })).isError, undefined, "a cache entry without addresses is read again");
   assert.match(await fs.readFile(cacheFile, "utf-8"), /"href":"http/, "and rewritten with them");
+  await fs.rm(cacheFile);
+  routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
+  busy.add("/rain/collection.json");
+  assert.equal(text(await call("describe_collection", { session, id: "rain" })), SLOW_DOWN, "a collection missing from a partly refused read says busy");
+  busy.clear();
 
   const other = await open();
   assert.notEqual(other.session, session);
