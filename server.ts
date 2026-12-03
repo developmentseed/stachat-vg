@@ -235,7 +235,7 @@ export function createServer(eventsOrigin: string): McpServer {
       if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const preview =
         catalog.url === DEFAULT_CATALOG.url
-          ? await previewFor(href, id, datetime, bbox)
+          ? await previewFor(catalog.url, href, id, datetime, bbox)
           : { available: false as const, reason: "Only collections of NASA VEDA can be drawn so far." };
       const text = preview.available ? [`${id} drawn for ${preview.datetime}.`, ...preview.notes].join(" ") : preview.reason;
       return { ...reply("preview_collection", text), structuredContent: preview };

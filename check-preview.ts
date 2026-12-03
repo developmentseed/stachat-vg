@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes } from "./preview.ts";
-import { SLOW_DOWN } from "./summaries.ts";
+import { NOT_ALLOWED, SLOW_DOWN } from "./summaries.ts";
 
 const huge = "x".repeat(100_000);
 
@@ -67,6 +67,8 @@ const routes: Record<string, unknown> = {
   "/c/no2": periodic("no2"),
   "/c/empty": periodic("empty"),
   "/c/slow": periodic("slow"),
+  "/c/rounded": { ...periodic("rounded"), extent: { ...periodic("rounded").extent, spatial: { bbox: [[-97, 28, -94, 31]] } } },
+  "/c/fenced": { ...periodic("fenced"), links: [{ rel: "items", href: "http://10.0.0.1/c/fenced/items" }] },
   "/c/bare": { id: "bare", extent: {} },
   "/c/listed": {
     id: "listed",
@@ -81,14 +83,19 @@ const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
   if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items") return res.writeHead(503, { "retry-after": "0" }).end();
-  const items = url.pathname === "/c/no2/items" ? (url.searchParams.get("bbox") === "0,0,1,1" ? [] : [september]) : [];
+  const items =
+    url.pathname === "/c/no2/items"
+      ? url.searchParams.get("bbox") === "0,0,1,1" ? [] : [september]
+      : url.pathname === "/c/rounded/items"
+        ? [{ ...september, bbox: [-97.009, 27.99, -93.99, 31.017] }]
+        : [];
   const body = url.pathname.endsWith("/items") ? { features: items } : routes[url.pathname];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
 });
 await new Promise<void>((resolve) => catalog.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(catalog.address() as { port: number }).port}`;
 const tiler = "https://tiler.example/raster";
-const preview = (id: string, datetime?: string, bbox?: number[]) => previewFor(`${base}/c/${id}`, id, datetime, bbox, tiler);
+const preview = (id: string, datetime?: string, bbox?: number[]) => previewFor(base, `${base}/c/${id}`, id, datetime, bbox, tiler);
 
 try {
   const drawn = await preview("no2", "2030-01-15", [0, 0, 1, 1]);
@@ -135,12 +142,20 @@ try {
   const newest = await preview("listed");
   assert.equal(newest.available && newest.datetime, "2010-01-01", "no day draws the newest listed date");
 
+  const rounded = await preview("rounded");
+  assert.deepEqual(rounded.available && [rounded.dashed, rounded.bounds], [false, [-97, 28, -94, 31]], "an item a hair outside the collection's area is not flagged");
+
   assert.deepEqual(await preview("empty"), { available: false, reason: "The collection lists no items, so there is nothing to draw." });
   assert.deepEqual(await preview("bare"), {
     available: false,
     reason: "The catalog gives no display settings for this collection, so the tiler cannot colour it.",
   });
-  assert.deepEqual(await previewFor(`${base}/c/no2`, "other", undefined, undefined, tiler), { available: false, reason: "The catalog did not return this collection." });
+  assert.deepEqual(await previewFor(base, `${base}/c/no2`, "other", undefined, undefined, tiler), { available: false, reason: "The catalog did not return this collection." });
+  assert.deepEqual(
+    await preview("fenced"),
+    { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` },
+    "an items link the address guard refuses is not requested",
+  );
   assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
   assert.deepEqual(await preview("slow", "2021-01-15"), { available: false, reason: SLOW_DOWN }, "a refused items read is not drawn");
 } finally {

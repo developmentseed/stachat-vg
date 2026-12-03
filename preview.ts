@@ -1,5 +1,5 @@
 import { getJson, isRecord, linkTo } from "./stac.ts";
-import { corners, day, field, list, SLOW_DOWN, str } from "./summaries.ts";
+import { corners, day, field, list, NOT_ALLOWED, SLOW_DOWN, str } from "./summaries.ts";
 
 const VEDA_TILER = "https://openveda.cloud/api/raster";
 const RENDER_KEYS = new Set(["assets", "expression", "rescale", "colormap_name", "colormap", "bidx", "nodata", "resampling", "color_formula"]);
@@ -77,20 +77,36 @@ function renderParams(render: Record<string, unknown>) {
   return params;
 }
 
+// Catalogs compute a collection's area and its items' areas apart, so an item can stick out of it by a hair.
+const widened = ([w, s, e, n]: number[]) => {
+  const dx = ((e - w + 360) % 360 || 360) / 100;
+  const dy = (n - s) / 100;
+  return [w - dx, s - dy, e + dx, n + dy];
+};
+
 // pgstac lists the newest item first, so with a `datetime` of `../<day>` the first item is the one on that day or the last before it.
-async function firstItem(record: Record<string, unknown>, href: string, progress: { refused: boolean; timedOut: boolean }, query: Record<string, string>) {
+async function firstItem(record: Record<string, unknown>, href: string, get: (url: string) => Promise<unknown>, query: Record<string, string>) {
   const page = linkTo(record, "items", href);
   if (!page) return undefined;
   const url = new URL(page);
   url.searchParams.set("limit", "1");
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  const features = field(await getJson(url.href, progress), "features");
+  const features = field(await get(url.href), "features");
   return Array.isArray(features) ? (features[0] ?? null) : undefined;
 }
 
-export async function previewFor(href: string, id: string, datetime?: string, bbox?: number[], tiler = VEDA_TILER): Promise<Preview> {
-  const progress = { refused: false, timedOut: false };
-  const record = await getJson(href, progress);
+export async function previewFor(
+  catalog: string,
+  href: string,
+  id: string,
+  datetime?: string,
+  bbox?: number[],
+  tiler = VEDA_TILER,
+): Promise<Preview> {
+  const progress = { refused: false, timedOut: false, skipped: false };
+  const get = (url: string) => getJson(url, catalog, progress);
+  const record = await get(href);
+  if (progress.skipped) return { available: false, reason: `The catalog keeps this collection at an address ${NOT_ALLOWED}.` };
   if (!record || record.id !== id) {
     return { available: false, reason: progress.refused || progress.timedOut ? SLOW_DOWN : "The catalog did not return this collection." };
   }
@@ -101,8 +117,9 @@ export async function previewFor(href: string, id: string, datetime?: string, bb
   const [from, to] = list(list(field(field(record.extent, "temporal"), "interval"))[0]).map(dateOf);
   const span: [string, string] | null =
     record["dashboard:is_periodic"] !== false && from ? [from, to ?? new Date().toISOString().slice(0, 10)] : null;
-  const before = span && datetime ? await firstItem(record, href, progress, { datetime: `../${datetime}T23:59:59Z` }) : undefined;
-  const item = before ? before : await firstItem(record, href, progress, {});
+  const before = span && datetime ? await firstItem(record, href, get, { datetime: `../${datetime}T23:59:59Z` }) : undefined;
+  const item = before ? before : await firstItem(record, href, get, {});
+  if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
   const drawn = span
@@ -117,8 +134,8 @@ export async function previewFor(href: string, id: string, datetime?: string, bb
   const colormap = str(render.colormap_name);
   const collectionBox = corners(list(field(field(record.extent, "spatial"), "bbox"))[0]);
   const itemBox = corners(field(item, "bbox"));
-  const dashed = !!collectionBox && !!itemBox && !contains(collectionBox, itemBox);
-  const inArea = bbox ? await firstItem(record, href, progress, { bbox: bbox.join(",") }) : undefined;
+  const dashed = !!collectionBox && !!itemBox && !contains(widened(collectionBox), itemBox);
+  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(",") }) : undefined;
   const notes = [
     dayNote(datetime, drawn),
     dashed && "The catalog's area for this collection does not hold its items, so the map uses the first item's area, shown dashed.",
