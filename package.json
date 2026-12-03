@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts",
+    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts && node check-catalog-tools.ts",
     "serve": "node main.ts",
     "serve:stdio": "node main.ts --stdio"
   },
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "p-queue": "^10.0.0"
+    "p-queue": "^10.0.0",
+    "zod": "^4.6.7"
   }
 }
