@@ -10,8 +10,9 @@ export interface Catalog {
 
 export const DEFAULT_CATALOG: Catalog = { url: "https://openveda.cloud/api/stac", title: "NASA VEDA (default)" };
 
-// A file, not memory, because Claude Desktop runs several copies of a stdio server that share nothing else.
-const catalogsFile = path.join(import.meta.dirname, ".catalogs.json");
+// Files, not memory, because Claude Desktop runs several copies of a stdio server that share nothing else.
+export const DATA_DIR = process.env.STACHAT_DATA_DIR ?? import.meta.dirname;
+const catalogsFile = path.join(DATA_DIR, ".catalogs.json");
 
 export const readCatalogs = (): Promise<Catalog[]> =>
   fs.readFile(catalogsFile, "utf-8").then(JSON.parse, (e: NodeJS.ErrnoException) => {
@@ -33,6 +34,19 @@ export const updateCatalogs = (change: (catalogs: Catalog[]) => Catalog[]): Prom
 export const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
 export const listCatalogsText = (catalogs: Catalog[]) =>
   [DEFAULT_CATALOG, ...catalogs].map((c) => `${c.title}: ${c.url}`).join("\n");
+
+export async function findCatalog(wanted?: string): Promise<Catalog | string> {
+  if (!wanted) return DEFAULT_CATALOG;
+  const saved = await readCatalogs();
+  const all = [DEFAULT_CATALOG, ...saved];
+  const address = normalizeUrl(wanted);
+  const words = wanted.trim().toLowerCase();
+  const found = all.find((c) => c.url === address) ?? all.find((c) => c.title.toLowerCase().includes(words));
+  return (
+    found ??
+    `"${wanted}" is not a saved catalog. Use one of these, or call add_catalog first if the user gave a new address:\n${listCatalogsText(saved)}`
+  );
+}
 
 // A STAC API landing page and a static catalog root both carry `stac_version` and `links`: https://github.com/radiantearth/stac-spec/blob/master/catalog-spec/catalog-spec.md
 export async function fetchCatalogTitle(url: string, timeoutMs = 10_000): Promise<{ title: string } | "busy" | null> {
