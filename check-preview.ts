@@ -6,7 +6,9 @@ const huge = "x".repeat(100_000);
 const item = [-83.36, 34.16, -64.98, 48.61];
 assert.equal(contains([-64.8, -83.5, 48.9, 34.1], item), false, "a bbox in the wrong axis order does not hold its item");
 assert.equal(contains([-180, -90, 180, 90], item), true, "a global bbox holds any item");
-assert.equal(contains([10, 0, 0, 10], [10, 0, 0, 10]), false, "a bbox with west past east is not plausible");
+assert.equal(contains([170, -20, -170, 0], [175, -10, -175, -5]), true, "a bbox across the antimeridian holds its item");
+assert.equal(contains([170, -20, -170, 0], [0, -10, 10, -5]), false, "a bbox across the antimeridian does not hold the other side of the world");
+assert.equal(contains([-180, 10, 180, 0], [0, 2, 10, 8]), false, "a bbox with south past north is not plausible");
 assert.equal(contains([NaN, -90, 180, 90], item), false, "a bbox with a non-number does not hold anything");
 assert.equal(contains([-180, -90], item), false, "a short bbox does not hold anything");
 
@@ -17,7 +19,7 @@ assert.equal(overHttps("s3://bucket/a/b.tif"), "https://bucket.s3.amazonaws.com/
 assert.equal(overHttps("https://example.com/a/b.tif"), "https://example.com/a/b.tif", "web addresses are left alone");
 assert.equal(overHttps(`s3://${huge}`), `s3://${huge}`, "a bucket with no key is left alone");
 
-const listed = ["2000-01-01", "2010-01-01"];
+const listed: [string, string] = ["2000-01-01", "2010-01-01"];
 assert.equal(nearestDay(listed, "2007-06-01"), "2010-01-01", "a listed collection snaps to the closest date");
 assert.equal(nearestDay(listed, "1990-01-01"), "2000-01-01");
 assert.equal(nearestDay(listed, "not a day"), "2000-01-01", "an unreadable day falls back to the first listed date");

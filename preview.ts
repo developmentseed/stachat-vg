@@ -1,8 +1,11 @@
 import { day, field, str } from "./summaries.ts";
 
+// A bbox with west past east crosses the antimeridian: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#spatial-extent-object
+const inLongitude = (x: number, w: number, e: number) => (w > e ? x >= w || x <= e : w <= x && x <= e);
+
 // Some catalogs list a collection bbox in the wrong axis order, which puts it somewhere else.
 export const contains = ([w, s, e, n]: number[], [iw, is, ie, inn]: number[]) =>
-  w <= iw && s <= is && e >= ie && n >= inn && w < e && s < n;
+  inLongitude(iw, w, e) && inLongitude(ie, w, e) && s <= is && n >= inn && s < n;
 
 // S3 refuses keys with an empty path segment, which some catalogs write as "//".
 export const singleSlashes = (href: string) => {
@@ -15,7 +18,7 @@ export const singleSlashes = (href: string) => {
 // A tiler outside the bucket's account cannot read a bucket address, but a public bucket also answers on the web.
 export const overHttps = (href: string) => href.replace(/^s3:\/\/([^/]+)\//, "https://$1.s3.amazonaws.com/");
 
-export const nearestDay = (days: string[], wanted: string) => {
+export const nearestDay = (days: [string, ...string[]], wanted: string) => {
   const gap = (d: string) => Math.abs(Date.parse(d) - Date.parse(wanted));
   return days.reduce((best, d) => (gap(d) < gap(best) ? d : best));
 };
