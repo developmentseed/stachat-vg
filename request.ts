@@ -43,11 +43,12 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
   const queue = queueFor(host);
   const headers = new Headers(init.headers);
   headers.set("user-agent", USER_AGENT);
+  const retries = ["GET", "HEAD"].includes(init.method?.toUpperCase() ?? "GET") ? MAX_RETRIES : 0;
   for (let attempt = 0; ; attempt++) {
-    const res = await queue.add(() => fetch(url, { ...init, headers }));
+    const res = await queue.add(() => fetch(url, { ...init, headers }), { signal: init.signal ?? undefined });
     if (!RETRY_STATUS.has(res.status)) return res;
     hold(host, queue, retryDelay(res.headers.get("retry-after"), attempt));
-    if (attempt === MAX_RETRIES) return res;
+    if (attempt === retries) return res;
     await res.body?.cancel();
   }
 }

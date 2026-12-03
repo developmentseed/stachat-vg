@@ -30,6 +30,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(429, { "retry-after": "1" }).end();
     return;
   }
+  if (path === "/hold") {
+    res.writeHead(429, { "retry-after": "1" }).end();
+    return;
+  }
   if (path === "/busy") {
     res.writeHead(503).end();
     return;
@@ -76,6 +80,18 @@ assert.equal(busy.status, 503);
 assert.equal(hits["/busy"], 3);
 assert.ok(Date.now() - start >= 3000, "backed off 1 s then 2 s");
 
+const other = `http://localhost:${port}`;
+start = Date.now();
+const timedOut = await request(`${other}/hold`, { signal: AbortSignal.timeout(300) }).catch((e: unknown) => e);
+const heldFor = Date.now() - start;
+assert.ok(timedOut instanceof Error && timedOut.name === "TimeoutError", `held call ended with ${String(timedOut)}`);
+assert.ok(heldFor < 900, `timeout ended the wait on a held host after ${heldFor} ms`);
+assert.equal(hits["/hold"], 1, "the retry never reached the server");
+
+const post = await request(`${other}/busy`, { method: "POST" });
+assert.equal(post.status, 503);
+assert.equal(hits["/busy"], 4, "a refused POST is not resent");
+
 assert.deepEqual([...agents], ["stachat/0.0.0 (+https://github.com/vgeorge/stachat)"]);
-console.log(`ok: peak ${cappedPeak} in flight through mapLimit, queued requests held, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, agent ${[...agents][0]}`);
+console.log(`ok: peak ${cappedPeak} in flight through mapLimit, queued requests held, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, held call timed out after ${heldFor} ms, POST sent once, agent ${[...agents][0]}`);
 server.close();
