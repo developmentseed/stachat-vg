@@ -6,7 +6,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+const parentDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+const dataDir = path.join(parentDir, "not-created-yet");
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
 const { createServer } = await import("./server.ts");
@@ -146,7 +147,7 @@ try {
   await client.close();
   server.close();
   events.close();
-  await fs.rm(dataDir, { recursive: true });
+  await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, unknown and expired sessions refused and removed");
