@@ -16,6 +16,8 @@ const routes: Record<string, (url: URL) => { status: number; body: string }> = {
   "/strict": () => json({ type: "Catalog", links: [{ rel: "data", href: "/strict/collections" }] }),
   "/strict/collections": (url) =>
     url.searchParams.has("limit") ? { status: 400, body: "" } : json({ collections: [collection("s")], links: [] }),
+  "/odd": () => json({ type: "Catalog", links: [{ rel: "data", href: "/odd/collections" }] }),
+  "/odd/collections": () => json({ collections: {}, links: [{ rel: "next", href: "http://[bad" }] }),
   "/endless": () => json({ type: "Catalog", links: [{ rel: "data", href: "/endless/collections" }] }),
   "/endless/collections": (url) => {
     const page = Number(url.searchParams.get("page") ?? 0);
@@ -31,6 +33,8 @@ const routes: Record<string, (url: URL) => { status: number; body: string }> = {
         { rel: "child", href: "x/collection.json" },
         { rel: "child", href: "sub/catalog.json" },
         { rel: "child", href: "broken.json" },
+        { rel: "child", href: "http://[bad" },
+        null,
       ],
     }),
   "/static/x/collection.json": () => json(collection("x")),
@@ -68,12 +72,15 @@ assert.equal(api?.truncated, false);
 const strict = await readCollections(`${base}/strict`);
 assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is refused");
 
+const odd = await readCollections(`${base}/odd`);
+assert.deepEqual(odd?.records, [], "a listing that is not an array and a malformed next link read as no collections");
+
 const endless = await readCollections(`${base}/endless`);
 assert.equal(endless?.records.length, 500, "stops at the collection cap");
 assert.equal(endless?.truncated, true);
 
 const walked = await readCollections(`${base}/static/catalog.json`);
-assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks sub-catalogs, skips a broken child, lists a repeat link once");
+assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks sub-catalogs, skips broken and malformed children, lists a repeat link once");
 assert.equal(walked?.records.find((r) => r.record.id === "y")?.href, `${base}/static/sub/y/collection.json`);
 assert.equal(walked?.truncated, false);
 
