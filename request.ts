@@ -1,12 +1,10 @@
-// Catalog operators see this name in their logs and can tell the app's traffic apart.
 const USER_AGENT = "stachat/0.0.0 (+https://github.com/vgeorge/stachat)";
 
-// Statuses that mean "slow down" or "busy, try again", not "no such thing".
 const RETRY_STATUS = new Set([429, 503, 504]);
 const MAX_RETRIES = 2;
 const MAX_WAIT_MS = 10_000;
 
-// Retry-After is either seconds or an HTTP date. Without it, back off exponentially.
+// Retry-After is delay-seconds or an HTTP-date: https://www.rfc-editor.org/rfc/rfc9110#field.retry-after
 export function retryDelay(retryAfter: string | null, attempt: number, now = Date.now()): number {
   const seconds = Number(retryAfter);
   const fromHeader =
@@ -15,13 +13,11 @@ export function retryDelay(retryAfter: string | null, attempt: number, now = Dat
   return Math.min(wait, MAX_WAIT_MS);
 }
 
-// Copernicus reportedly allows the strictest per-host rate found, and other catalogs publish none.
 const MIN_GAP_MS = 200;
 const nextStart = new Map<string, number>();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Reserves the host's next free slot synchronously, so concurrent callers queue up.
-function waitForSlot(url: string): Promise<unknown> {
+function reserveSlot(url: string): Promise<unknown> {
   const host = new URL(url).host;
   const now = Date.now();
   const start = Math.max(now, nextStart.get(host) ?? 0);
@@ -33,7 +29,7 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
   const headers = new Headers(init.headers);
   headers.set("user-agent", USER_AGENT);
   for (let attempt = 0; ; attempt++) {
-    await waitForSlot(url);
+    await reserveSlot(url);
     const res = await fetch(url, { ...init, headers });
     if (!RETRY_STATUS.has(res.status) || attempt === MAX_RETRIES) return res;
     await res.body?.cancel();
@@ -41,7 +37,6 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
   }
 }
 
-// Like Promise.all over `items`, with at most `limit` calls running at once.
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;

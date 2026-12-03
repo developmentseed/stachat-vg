@@ -6,11 +6,10 @@
   "description": "MCP App that puts STAC catalogs on a map inside a chat",
   "scripts": {
     "typecheck": "tsc",
-    "check": "tsx check-polite.ts"
+    "check": "node check-polite.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }
 }

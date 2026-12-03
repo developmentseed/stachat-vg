@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mapLimit, request, retryDelay } from "./request.js";
+import { mapLimit, request, retryDelay } from "./request.ts";
 
 const now = Date.parse("2026-11-27T12:00:00Z");
 assert.equal(retryDelay("2", 0, now), 2000);
@@ -29,7 +29,6 @@ const server = http.createServer((req, res) => {
     res.writeHead(503).end();
     return;
   }
-  // Slow answers, so that without the cap five requests would overlap.
   const counted = req.headers.host?.startsWith("127.0.0.1") ?? false;
   if (counted) peak = Math.max(peak, ++inFlight);
   setTimeout(() => {
@@ -41,7 +40,6 @@ await new Promise<void>((resolve) => server.listen(0, resolve));
 const { port } = server.address() as { port: number };
 const base = `http://127.0.0.1:${port}`;
 
-// Concurrency cap, per-host spacing, and a second host that does not wait
 const paths = Array.from({ length: 10 }, (_, i) => `/item-${i}`);
 const begun = Date.now();
 const [bodies, otherHostAt] = await Promise.all([
@@ -55,14 +53,12 @@ const gaps = starts.slice(1).map((t, i) => t - starts[i]);
 assert.ok(Math.min(...gaps) >= 150, `smallest gap between starts was ${Math.min(...gaps)} ms`);
 assert.ok(otherHostAt - begun < 150, `other host waited ${otherHostAt - begun} ms`);
 
-// Refused twice with Retry-After: 1, then answers
 let start = Date.now();
 const flaky = await request(`${base}/flaky`);
 assert.equal(flaky.status, 200);
 assert.equal(hits["/flaky"], 3);
 assert.ok(Date.now() - start >= 2000, "waited for Retry-After twice");
 
-// Always busy, no header: backs off 1 s then 2 s, then gives up
 start = Date.now();
 const busy = await request(`${base}/busy`);
 assert.equal(busy.status, 503);
