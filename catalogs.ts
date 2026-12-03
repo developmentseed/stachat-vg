@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import PQueue from "p-queue";
@@ -28,7 +29,7 @@ export async function readCatalogs(): Promise<Catalog[]> {
 }
 
 export async function replaceFile(file: string, text: string) {
-  const temporary = `${file}.${process.pid}.tmp`;
+  const temporary = `${file}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, text);
   await fs.rename(temporary, file);
 }

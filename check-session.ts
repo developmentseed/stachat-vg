@@ -55,6 +55,8 @@ try {
   await call("report_selection", { session, text: "picked burn" });
   assert.equal(text(await call("get_selection", { session })), "picked burn");
   assert.equal((await call("report_selection", { session, text: "x".repeat(1001) })).isError, true, "a selection is capped");
+  const quick = await Promise.all(["a", "b", "c"].map((pick) => call("report_selection", { session, text: pick })));
+  assert.ok(quick.every((r) => !r.isError), "quick picks in one process all save");
 
   assert.match(text(await call("search_collections", { query: "burn", session })), /^In Local test:/, "searches the session's catalog");
   assert.match(text(await call("search_collections", { query: "burn", session: crypto.randomUUID() })), /Call open_view again/);
