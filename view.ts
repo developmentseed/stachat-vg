@@ -47,7 +47,7 @@ app.ontoolresult = (result) => {
   const { catalog, collections } = view.data;
   el("title").textContent = catalog.title;
   el("counts").textContent = `${collections.length} collections`;
-  el("list").replaceChildren(...[...collections].sort((a, b) => a.title.localeCompare(b.title)).map(row));
+  el("list").replaceChildren(...collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
 };
 app.onerror = console.error;
 void app.connect();
