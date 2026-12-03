@@ -106,8 +106,10 @@ function showOutline(bbox: number[] | null) {
   const bounds = boundsOf(bbox);
   if (!bounds) return void outline.remove();
   outline.setBounds(bounds).addTo(map);
-  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
+  fit(bounds);
 }
+
+const fit = (bounds: L.LatLngBounds) => map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
 
 function facts(pairs: [string, string | null][]) {
   const list = document.createElement("dl");
@@ -203,24 +205,22 @@ async function listSessionCatalog() {
 }
 
 async function apply({ catalog, collection, datetime, bbox }: Update) {
-  if (!view) return;
-  const switched = catalog.url !== view.catalog.url;
+  let shown = view;
+  if (!shown) return;
+  const switched = catalog.url !== shown.catalog.url;
   if (switched) {
-    let { result, listing } = await listSessionCatalog();
-    if (listing && listing.catalog.url !== catalog.url) {
-      await new Promise((done) => setTimeout(done, 1000));
-      ({ result, listing } = await listSessionCatalog());
-    }
+    const { result, listing } = await listSessionCatalog();
+    if (view !== shown) return;
     if (listing?.catalog.url !== catalog.url) {
       el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. ${errorText(result, "")}`.trim();
       return;
     }
-    showList(listing);
+    showList((shown = listing));
   }
-  const c = view.collections.find((x) => x.id === collection);
+  const c = shown.collections.find((x) => x.id === collection);
   if (c && (c.id !== pickedId || el("detail").hidden)) void pick(c, true);
   const bounds = boundsOf(bbox);
-  if (bounds) map.fitBounds(bounds);
+  if (bounds) fit(bounds);
   const changes = [
     switched && `switched to ${catalog.title}`,
     collection && `chose ${c?.title ?? `${collection}, which is not in this list`}`,
@@ -232,10 +232,10 @@ async function apply({ catalog, collection, datetime, bbox }: Update) {
 
 function follow(events: string) {
   stream?.close();
-  stream = new EventSource(events);
+  const current = (stream = new EventSource(events));
   stream.onmessage = ({ data }) => {
     const update = Update.safeParse(parseJson(data));
-    if (update.success) updatesInOrder = updatesInOrder.then(() => apply(update.data)).catch(console.error);
+    if (update.success) updatesInOrder = updatesInOrder.then(() => (stream === current ? apply(update.data) : undefined)).catch(console.error);
   };
   stream.onopen = () => (el("following").hidden = true);
   stream.onerror = () => (el("following").hidden = false);

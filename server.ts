@@ -162,10 +162,11 @@ export function createServer(eventsOrigin: string): McpServer {
           return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
+      await saveSession(session, { catalog: catalog.url, collection: id });
       if (!(await publish(session, { catalog, collection: id, datetime, bbox }))) {
+        await saveSession(session, state);
         return fail("No open view is listening in this chat. Call open_view with this session to open it again.");
       }
-      await saveSession(session, { catalog: catalog.url, collection: id });
       const shown = [id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean);
       return reply("update_view", `The view is on ${[catalog.title, ...shown].join(", ")}. Write one short sentence.`);
     },
