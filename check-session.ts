@@ -11,6 +11,8 @@ process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
 const { createServer } = await import("./server.ts");
 const { SLOW_DOWN } = await import("./summaries.ts");
+const { serveEvents } = await import("./events.ts");
+const { createMcpExpressApp } = await import("@modelcontextprotocol/sdk/server/express.js");
 
 const collection = (id: string) => ({ type: "Collection", id, title: id.toUpperCase(), description: `${id} data`, links: [] });
 const routes: Record<string, unknown> = {
@@ -25,11 +27,26 @@ const server = http.createServer((req, res) => {
 });
 await new Promise<void>((resolve) => server.listen(0, resolve));
 const local = { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/catalog.json`, title: "Local test" };
-await updateCatalogs(() => [local]);
+const otherCatalog = { url: local.url.replace("catalog.json", "other.json"), title: "Other test" };
+await updateCatalogs(() => [local, otherCatalog]);
+
+const eventsApp = createMcpExpressApp({ host: "127.0.0.1" });
+serveEvents(eventsApp);
+const events = eventsApp.listen(0, "127.0.0.1");
+await new Promise((resolve) => events.on("listening", resolve));
+const eventsOrigin = `http://127.0.0.1:${(events.address() as { port: number }).port}`;
+
+async function listen(url: string) {
+  const stop = new AbortController();
+  const reader = (await fetch(url, { signal: stop.signal })).body!.getReader();
+  const next = async () => new TextDecoder().decode((await reader.read()).value);
+  assert.equal(await next(), ": open\n\n");
+  return { next, close: () => stop.abort() };
+}
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
+await Promise.all([createServer(eventsOrigin).connect(serverSide), client.connect(clientSide)]);
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult;
 const text = (r: CallToolResult) => (r.content[0] as { text: string }).text;
@@ -50,8 +67,13 @@ try {
   assert.match(text(opened), new RegExp(`^Session ${session}\\. .* 1 collections of Local test`));
   assert.deepEqual(
     opened.structuredContent,
-    { session, catalog: local, collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null }] },
-    "lists the catalog's collections with nothing picked",
+    {
+      session,
+      catalog: local,
+      collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null }],
+      events: `${eventsOrigin}/events?session=${session}`,
+    },
+    "lists the catalog's collections with nothing picked, and the view's event stream",
   );
 
   assert.match(text(await call("get_selection", { session })), /Nothing selected yet/);
@@ -86,6 +108,26 @@ try {
   assert.equal(text(await call("describe_collection", { session, id: "rain" })), SLOW_DOWN, "a collection missing from a partly refused read says busy");
   busy.clear();
 
+  const update = (args: Record<string, unknown>) => call("update_view", { session, ...args });
+  assert.match(text(await update({})), /Give what changes/);
+  assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
+  assert.match(text(await update({ collection: "burn" })), /No open view is listening/, "says when no view listens");
+  assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
+  assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
+  const view = await listen((opened.structuredContent as { events: string }).events);
+  assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
+  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", datetime: "2020-03-01" });
+  await update({ bbox: [-10, 35, 30, 60] });
+  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection");
+  await update({ catalog: "other" });
+  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: otherCatalog }, "a catalog switch clears the collection");
+  assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
+  view.close();
+
+  const again = await call("open_view", { catalog: "local", session });
+  assert.equal((again.structuredContent as { session: string }).session, session, "a second open_view keeps the chat's session");
+  assert.match(text(again), /A view was already open in this chat, so call update_view/);
+
   const other = await open();
   assert.notEqual(other.session, session);
   assert.match(text(await call("get_selection", { session: other.session })), /Nothing selected yet/, "sessions kept apart");
@@ -99,7 +141,8 @@ try {
 } finally {
   await client.close();
   server.close();
+  events.close();
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog, selection stored and read, session's catalog searched, collection card described, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, unknown and expired sessions refused and removed");
