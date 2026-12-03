@@ -20,7 +20,7 @@ const Listing = z.object({
 });
 type Listing = z.infer<typeof Listing>;
 type Collection = Listing["collections"][number];
-const ViewData = Listing.extend({ session: z.string(), events: z.string() });
+const ViewData = Listing.extend({ session: z.string(), collection: z.string().optional(), events: z.string() });
 const Update = z.object({
   catalog: Catalog,
   collection: z.string().optional(),
@@ -61,13 +61,6 @@ const isWebUrl = (href: string) => {
     return false;
   }
 };
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
 const errorText = (result: CallToolResult | null, fallback: string) => {
   const first = result?.content?.[0];
   return first?.type === "text" && first.text ? first.text.slice(0, 300) : fallback;
@@ -90,6 +83,7 @@ const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { color: "#d1242f", 
 let session = "";
 let view: Listing | undefined;
 let pickedId = "";
+let chatPick = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
 let updatesInOrder = Promise.resolve();
 let stream: EventSource | undefined;
@@ -190,6 +184,7 @@ function showList(listing: Listing) {
   view = listing;
   rows.clear();
   pickedId = "";
+  chatPick = "";
   outline.remove();
   el("detail").hidden = true;
   el("list").hidden = false;
@@ -214,13 +209,15 @@ async function apply({ catalog, collection, datetime, bbox }: Update) {
     shown = listing;
     showList(shown);
   }
+  const chose = !!collection && collection !== chatPick;
+  chatPick = collection ?? "";
   const c = shown.collections.find((x) => x.id === collection);
-  if (c && (c.id !== pickedId || el("detail").hidden)) void pick(c, true);
+  if (c && chose) void pick(c, true);
   const bounds = boundsOf(bbox);
   if (bounds) fit(bounds);
   const changes = [
     switched && `switched to ${catalog.title}`,
-    collection && `chose ${c?.title ?? `${collection}, which is not in this list`}`,
+    chose && `chose ${c?.title ?? `${collection}, which is not in this list`}`,
     datetime && `set the day to ${datetime}`,
     bounds && "moved the map",
   ].filter(Boolean);
@@ -231,8 +228,13 @@ function follow(events: string) {
   stream?.close();
   const current = (stream = new EventSource(events));
   stream.onmessage = ({ data }) => {
-    const update = Update.safeParse(parseJson(data));
-    if (update.success) updatesInOrder = updatesInOrder.then(() => (stream === current ? apply(update.data) : undefined)).catch(console.error);
+    let update: Update;
+    try {
+      update = Update.parse(JSON.parse(data));
+    } catch {
+      return;
+    }
+    updatesInOrder = updatesInOrder.then(() => (stream === current ? apply(update) : undefined)).catch(console.error);
   };
   stream.onopen = () => (el("following").hidden = true);
   stream.onerror = () => (el("following").hidden = false);
@@ -248,6 +250,7 @@ app.ontoolresult = (result) => {
   session = parsed.data.session;
   showList(parsed.data);
   follow(parsed.data.events);
+  if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection });
 };
 app.onerror = console.error;
 void app.connect();

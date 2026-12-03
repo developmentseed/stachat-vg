@@ -115,19 +115,21 @@ export function createServer(eventsOrigin: string): McpServer {
       _meta: { ui: { resourceUri: VIEW_URI } },
     },
     async ({ catalog: wanted, session: given }): Promise<CallToolResult> => {
-      const catalog = await findCatalog(wanted);
+      const known = given === undefined ? null : await readSession(given);
+      const catalog = await findCatalog(wanted ?? known?.catalog);
       if (typeof catalog === "string") return fail(catalog);
       const read = await summaryOf(catalog);
       if (typeof read === "string") return fail(read);
-      const already = given !== undefined && (await readSession(given)) !== null;
+      const already = given !== undefined && known !== null;
       const session = already ? given : await startSession(catalog.url);
-      if (already) await saveSession(session, { catalog: catalog.url });
+      const collection = known?.catalog === catalog.url ? known.collection : undefined;
+      if (already) await saveSession(session, { catalog: catalog.url, collection });
       return {
         ...reply(
           "open_view",
           `Session ${session}. Pass it as session to every later tool call in this chat.${already ? " A view was already open in this chat, so call update_view next time." : ""} The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} ${overviewOf(read.collections)} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
         ),
-        structuredContent: { session, ...listing(catalog, read.collections), events: `${eventsOrigin}/events?session=${session}` },
+        structuredContent: { session, ...listing(catalog, read.collections), ...(collection && { collection }), events: `${eventsOrigin}/events?session=${session}` },
       };
     },
   );
@@ -169,7 +171,9 @@ export function createServer(eventsOrigin: string): McpServer {
       });
       if (!sent) {
         await saveSession(session, state);
-        return fail("No open view is listening in this chat. Call open_view with this session to open it again.");
+        return fail(
+          `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
+        );
       }
       const shown = [id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean);
       return reply("update_view", `The view is on ${[catalog.title, ...shown].join(", ")}. Write one short sentence.`);
