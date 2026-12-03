@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import PQueue from "p-queue";
 import { type Catalog, DATA_DIR } from "./catalogs.ts";
 import { type Found, isRecord, readCollections } from "./stac.ts";
 
@@ -72,14 +73,17 @@ const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
   fs.readFile(summaryCacheFile, "utf-8").then(JSON.parse).catch(() => ({}));
 const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary => !!entry && Date.now() - entry.at < SUMMARY_TTL_MS;
 
-async function cacheSummary(url: string, entry: CachedSummary) {
-  const all = await readSummaryCache();
-  all[url] = entry;
-  const fresh = Object.fromEntries(Object.entries(all).filter(([, e]) => isFresh(e)));
-  const temporary = `${summaryCacheFile}.${process.pid}.tmp`;
-  await fs.writeFile(temporary, JSON.stringify(fresh));
-  await fs.rename(temporary, summaryCacheFile);
-}
+const cacheWrites = new PQueue({ concurrency: 1 });
+
+const cacheSummary = (url: string, entry: CachedSummary) =>
+  cacheWrites.add(async () => {
+    const all = await readSummaryCache();
+    all[url] = entry;
+    const fresh = Object.fromEntries(Object.entries(all).filter(([, e]) => isFresh(e)));
+    const temporary = `${summaryCacheFile}.${process.pid}.tmp`;
+    await fs.writeFile(temporary, JSON.stringify(fresh));
+    await fs.rename(temporary, summaryCacheFile);
+  });
 
 export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexed[]; notes: string } | string> {
   const cached = (await readSummaryCache())[catalog.url];
@@ -95,7 +99,7 @@ export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexe
     if (read.refused && !read.records.length) return SLOW_DOWN;
     entry = { at: Date.now(), collections: read.records.map(toSummary), truncated: read.truncated };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
-    else await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
+    else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
   return { collections: entry.collections, notes };

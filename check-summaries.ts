@@ -44,6 +44,7 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/burn/collection.json": { status: 200, body: collection("burn", "Active [fire](https://example.com) detections") },
   "/rain/collection.json": { status: 200, body: collection("rain", "Daily precipitation") },
   "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
+  "/empty.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "gone/collection.json" }] } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
@@ -57,6 +58,7 @@ const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 await updateCatalogs(() => [
   { url: `${base}/catalog.json`, title: "Local test" },
   { url: `${base}/refusing.json`, title: "Refusing" },
+  { url: `${base}/empty.json`, title: "Empty" },
 ]);
 
 const client = new Client({ name: "check", version: "0.0.0" });
@@ -85,6 +87,11 @@ try {
   const refused = await search("fire", "Refusing");
   assert.equal(refused.isError, true);
   assert.equal(text(refused), SLOW_DOWN);
+
+  await search("fire", "Empty");
+  const beforeEmpty = requests;
+  await search("fire", "Empty");
+  assert.ok(requests > beforeEmpty, "an empty read is not cached");
 
   const cacheFile = path.join(dataDir, ".summary-index.json");
   await fs.rm(cacheFile);
