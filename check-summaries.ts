@@ -9,7 +9,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
-const { lineOf, SLOW_DOWN, summaryOf } = await import("./summaries.ts");
+const { lineOf, overviewOf, SLOW_DOWN, summaryOf } = await import("./summaries.ts");
 const { createServer } = await import("./server.ts");
 
 assert.equal(
@@ -19,6 +19,26 @@ assert.equal(
 assert.equal(
   lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, text: "", href: "" }),
   "lake: Lake. No dates. Area [-1.2, 2, 3, 4].",
+);
+
+const many = Array.from({ length: 500 }, (_, i) => ({
+  id: `c${i}`,
+  title: Array.from({ length: 20 }, (_, j) => `${"w".repeat(25)}${i}x${j}`).join(" "),
+  bbox: null,
+  start: null,
+  end: null,
+  text: "",
+  href: "",
+}));
+assert.ok(overviewOf(many).length < 1500, "the overview of a large catalog stays short");
+assert.equal(
+  overviewOf([
+    { ...many[0], title: "Fire fire data of 2020 Énergie", start: "2001-05-01", end: "2010-01-01", bbox: [-180, -90, 180, 90] },
+    { ...many[1], title: "NO2 and fire", start: "1999-01-01", end: "2005-01-01", bbox: [1, 2, 3, 4] },
+    { ...many[2], title: "NO2" },
+  ]),
+  "Dated 1999-01-01 to 2010-01-01. 1 global, 1 regional, 1 with no area. Most frequent words in titles: fire (2), no2 (2), énergie (1).",
+  "words counted once per title, accents kept, filler, short words and years left out",
 );
 
 const collection = (id: string, description: string, bbox = [-180, -90, 180, 90]) => ({
@@ -97,6 +117,13 @@ try {
   assert.equal(requests, beforeSlow, "a list with timed-out links is still cached");
   assert.match(text(slowCached), /^In Slow: Some links did not answer in time, so the list may be incomplete\. Read under an hour ago\.\nrain: RAIN/, "the cached reply carries the note");
 
+  const overview = (await client.callTool({ name: "search_collections", arguments: { catalog: "local" } })) as CallToolResult;
+  assert.match(
+    text(overview),
+    /^Local test has 3 collections\. Read under an hour ago\. Dated 2020-01-01 to now\. 2 global, 1 regional\. Most frequent words in titles: (burn|rain|dem) \(1\), (burn|rain|dem) \(1\), (burn|rain|dem) \(1\)\.\nSearch with a keyword/,
+    "no query gives an overview of the catalog",
+  );
+
   const elevation = await search("elevation", "local");
   assert.match(text(elevation), /dem: DEM\. 2020-01-01 to now\. Area \[10, 20, 11, 21\]\./, "a 3D bbox drops its heights");
 
@@ -131,4 +158,4 @@ try {
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: lineOf, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused");
+console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused");

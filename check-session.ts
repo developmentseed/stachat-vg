@@ -65,6 +65,7 @@ try {
 
   const { opened, session } = await open();
   assert.match(text(opened), new RegExp(`^Session ${session}\\. .* 1 collections of Local test`));
+  assert.match(text(opened), /No dates\. 0 global, 0 regional, 1 with no area\. Most frequent words in titles: burn \(1\)\. The user/, "the reply carries the overview");
   assert.deepEqual(
     opened.structuredContent,
     {
