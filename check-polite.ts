@@ -49,6 +49,13 @@ await new Promise<void>((resolve) => server.listen(0, resolve));
 const { port } = server.address() as { port: number };
 const base = `http://127.0.0.1:${port}`;
 
+const sentAt: number[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  if (String(input).startsWith(base)) sentAt.push(Date.now());
+  return realFetch(input, init);
+};
+
 const paths = Array.from({ length: 10 }, (_, i) => `/item-${i}`);
 const begun = Date.now();
 const [bodies, otherHostAt] = await Promise.all([
@@ -58,9 +65,8 @@ const [bodies, otherHostAt] = await Promise.all([
 assert.deepEqual(bodies, paths, "results keep input order");
 assert.ok(peak <= 4, `peak in flight was ${peak}`);
 const cappedPeak = peak;
-const starts = arrivals.filter((a) => a.host.startsWith("127.0.0.1")).map((a) => a.at);
-const gaps = starts.slice(1).map((t, i) => t - starts[i]);
-assert.ok(Math.min(...gaps) >= 150, `smallest gap between starts was ${Math.min(...gaps)} ms`);
+const gaps = sentAt.slice(1).map((t, i) => t - sentAt[i]);
+assert.ok(Math.min(...gaps) >= 150, `smallest gap between sends was ${Math.min(...gaps)} ms`);
 assert.ok(otherHostAt - begun < 150, `other host waited ${otherHostAt - begun} ms`);
 
 let start = Date.now();
