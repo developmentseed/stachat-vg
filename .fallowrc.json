@@ -1,5 +1,5 @@
 {
-  "entry": ["main.ts", "check-*.ts"],
+  "entry": ["main.ts", "check-*.ts", "checks.ts"],
   "ignoreDependencies": ["@types/express"],
   "rules": {
     "unused-dev-dependencies": "error"
