@@ -17,6 +17,8 @@ const isExpired = (file: string) =>
     () => true,
   );
 
+export const sessionExpired = (session: string) => isExpired(sessionFile(session));
+
 export const NO_SESSION = "Unknown or expired session. Call open_view again and use the session id from its result.";
 
 async function removeExpired() {

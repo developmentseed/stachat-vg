@@ -1,7 +1,9 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { shareEvents } from "./events.ts";
 import { createServer } from "./server.ts";
 
 if (process.argv.includes("--stdio")) {
+  await shareEvents(parseInt(process.env.EVENTS_PORT ?? "3003", 10));
   await createServer().connect(new StdioServerTransport());
 } else {
   const { default: app } = await import("./app.ts");

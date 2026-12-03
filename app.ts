@@ -1,5 +1,6 @@
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { serveEvents } from "./events.ts";
 import { createServer } from "./server.ts";
 
 const token = process.env.MCP_PATH_TOKEN;
@@ -12,6 +13,7 @@ const allowedHosts = (process.env.ALLOWED_HOSTS ?? "")
   .filter(Boolean);
 
 const app = createMcpExpressApp({ host: "127.0.0.1", allowedHosts: allowedHosts.length ? allowedHosts : undefined });
+serveEvents(app);
 
 app.post(path, async (req, res) => {
   const server = createServer();
