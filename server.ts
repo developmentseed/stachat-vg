@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEFAULT_CATALOG, fetchCatalogTitle, listCatalogsText, normalizeUrl, readCatalogs, writeCatalogs } from "./catalogs.ts";
+import { DEFAULT_CATALOG, fetchCatalogTitle, listCatalogsText, normalizeUrl, readCatalogs, updateCatalogs } from "./catalogs.ts";
 
 const SLOW_DOWN =
   "The catalog is busy or did not answer in time, even after waiting. Tell the user and do not call it again for a few minutes.";
@@ -51,8 +51,9 @@ export function createServer(): McpServer {
       const found = await fetchCatalogTitle(address);
       if (found === "busy") return fail(SLOW_DOWN);
       if (!found) return fail(`${address} did not answer as a STAC catalog (no stac_version and links). Nothing saved.`);
-      const next = [...catalogs, { url: address, title: found.title }];
-      await writeCatalogs(next);
+      const next = await updateCatalogs((current) =>
+        current.some((c) => c.url === address) ? current : [...current, { url: address, title: found.title }],
+      );
       return reply("add_catalog", `Saved "${found.title}".\n${listCatalogsText(next)}`);
     },
   );
@@ -70,10 +71,13 @@ export function createServer(): McpServer {
     async ({ url }): Promise<CallToolResult> => {
       const address = normalizeUrl(url);
       if (address === DEFAULT_CATALOG.url) return fail("The default catalog cannot be removed.");
-      const catalogs = await readCatalogs();
-      const next = catalogs.filter((c) => c.url !== address);
-      if (next.length === catalogs.length) return fail(`${address} is not saved.\n${listCatalogsText(catalogs)}`);
-      await writeCatalogs(next);
+      let removed = false;
+      const next = await updateCatalogs((current) => {
+        const kept = current.filter((c) => c.url !== address);
+        removed = kept.length < current.length;
+        return kept;
+      });
+      if (!removed) return fail(`${address} is not saved.\n${listCatalogsText(next)}`);
       return reply("remove_catalog", `Removed.\n${listCatalogsText(next)}`);
     },
   );
