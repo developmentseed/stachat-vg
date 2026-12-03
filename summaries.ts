@@ -22,7 +22,7 @@ interface CachedSummary {
   skipped?: boolean;
 }
 
-const NOT_ALLOWED = "plain http or a private network, which this server does not request";
+export const NOT_ALLOWED = "plain http or a private network, which this server does not request";
 
 export const SLOW_DOWN =
   "The catalog is busy or did not answer in time, even after waiting. Tell the user and do not call it again for a few minutes.";
