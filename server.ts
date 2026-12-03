@@ -6,10 +6,9 @@ import { DEFAULT_CATALOG, fetchCatalogTitle, listCatalogsText, normalizeUrl, rea
 const SLOW_DOWN =
   "The catalog asked us to slow down and still refused after waiting. Tell the user and do not call it again for a few minutes.";
 
-// `content` is the short text the model reads, `structuredContent` the data a view reads.
-function reply(tool: string, text: string, view: Record<string, unknown>): CallToolResult {
-  console.error(`tool=${tool} model_chars=${text.length} view_chars=${JSON.stringify(view).length}`);
-  return { content: [{ type: "text", text }], structuredContent: view };
+function reply(tool: string, modelText: string, viewData?: Record<string, unknown>): CallToolResult {
+  console.error(`tool=${tool} model_chars=${modelText.length} view_chars=${viewData ? JSON.stringify(viewData).length : 0}`);
+  return { content: [{ type: "text", text: modelText }], ...(viewData && { structuredContent: viewData }) };
 }
 
 function fail(text: string): CallToolResult {
@@ -47,14 +46,14 @@ export function createServer(): McpServer {
       const address = normalizeUrl(url);
       const catalogs = await readCatalogs();
       if (address === DEFAULT_CATALOG.url || catalogs.some((c) => c.url === address)) {
-        return reply("add_catalog", `Already saved.\n${listCatalogsText(catalogs)}`, {});
+        return reply("add_catalog", `Already saved.\n${listCatalogsText(catalogs)}`);
       }
       const found = await fetchCatalogTitle(address);
       if (found === "busy") return fail(SLOW_DOWN);
       if (!found) return fail(`${address} did not answer as a STAC catalog (no stac_version and links). Nothing saved.`);
       const next = [...catalogs, { url: address, title: found.title }];
       await writeCatalogs(next);
-      return reply("add_catalog", `Saved "${found.title}".\n${listCatalogsText(next)}`, {});
+      return reply("add_catalog", `Saved "${found.title}".\n${listCatalogsText(next)}`);
     },
   );
 
@@ -75,7 +74,7 @@ export function createServer(): McpServer {
       const next = catalogs.filter((c) => c.url !== address);
       if (next.length === catalogs.length) return fail(`${address} is not saved.\n${listCatalogsText(catalogs)}`);
       await writeCatalogs(next);
-      return reply("remove_catalog", `Removed.\n${listCatalogsText(next)}`, {});
+      return reply("remove_catalog", `Removed.\n${listCatalogsText(next)}`);
     },
   );
 
