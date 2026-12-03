@@ -34,7 +34,7 @@ export function periodicDay(wanted: string | undefined, lastItem: unknown, [from
   const start = dateOf(field(props, "start_datetime")) ?? dateOf(at);
   const end = dateOf(field(props, "end_datetime")) ?? dateOf(at);
   if (!wanted) return start ?? to;
-  if (!start || !end) return wanted < from ? from : wanted;
+  if (!start || !end) return wanted < from ? from : wanted > to ? to : wanted;
   return wanted <= end ? wanted : start;
 }
 
