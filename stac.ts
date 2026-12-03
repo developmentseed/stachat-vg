@@ -7,6 +7,11 @@ interface Found {
   href: string;
 }
 
+interface Progress {
+  refused: boolean;
+  timedOut: boolean;
+}
+
 const MAX_COLLECTIONS = 500;
 const MAX_DEPTH = 3;
 const MAX_FETCHES = 200;
@@ -15,7 +20,7 @@ const MAX_PARALLEL = 4;
 export const isRecord = (value: unknown): value is StacRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export const getJson = (url: string, progress: { refused: boolean }, timeoutMs = 15_000): Promise<StacRecord | null> =>
+export const getJson = (url: string, progress: Progress, timeoutMs = 15_000): Promise<StacRecord | null> =>
   request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) })
     .then(async (res) => {
       if (!res.ok) {
@@ -27,7 +32,7 @@ export const getJson = (url: string, progress: { refused: boolean }, timeoutMs =
       return isRecord(body) ? body : null;
     })
     .catch((e: unknown) => {
-      progress.refused ||= e instanceof Error && e.name === "TimeoutError";
+      progress.timedOut ||= e instanceof Error && e.name === "TimeoutError";
       return null;
     });
 
@@ -50,15 +55,15 @@ const linkTo = (record: StacRecord, rel: string, base: string) => linksTo(record
 export async function readCollections(
   url: string,
 ): Promise<{ records: Found[]; truncated: boolean; refused: boolean } | null> {
-  const progress = { refused: false };
+  const progress = { refused: false, timedOut: false };
   const root = await getJson(url, progress);
-  if (!root) return progress.refused ? { records: [], truncated: true, refused: true } : null;
+  if (!root) return progress.refused || progress.timedOut ? { records: [], truncated: true, refused: true } : null;
   const page = linkTo(root, "data", url);
   const read = page ? await readPages(page, progress) : await walkChildren(root, url, progress);
-  return { ...read, refused: progress.refused };
+  return { ...read, refused: progress.refused || (progress.timedOut && (page !== null || !read.records.length)) };
 }
 
-async function readPages(first: string, progress: { refused: boolean }) {
+async function readPages(first: string, progress: Progress) {
   const listing = new URL(first);
   listing.search = "";
   const hrefOf = (c: StacRecord) =>
@@ -67,18 +72,19 @@ async function readPages(first: string, progress: { refused: boolean }) {
   const bigPage = new URL(first);
   if (!bigPage.searchParams.has("limit")) bigPage.searchParams.set("limit", "100");
   // Some APIs reject `limit`, and those get their default page.
-  let body = (await getJson(bigPage.href, progress)) ?? (bigPage.href === first ? null : await getJson(first, progress));
+  let body = await getJson(bigPage.href, progress);
+  if (!body && !progress.refused && !progress.timedOut && bigPage.href !== first) body = await getJson(first, progress);
   let page: string | null = first;
-  for (let fetches = 1; body && page && records.length < MAX_COLLECTIONS; fetches++) {
+  for (let fetches = 1; body && page; fetches++) {
     const listed = Array.isArray(body.collections) ? body.collections.filter(isRecord) : [];
     records.push(...listed.map((record) => ({ record, href: hrefOf(record) })));
     page = linkTo(body, "next", page);
-    body = page && fetches < MAX_FETCHES ? await getJson(page, progress) : null;
+    body = page && fetches < MAX_FETCHES && records.length < MAX_COLLECTIONS ? await getJson(page, progress) : null;
   }
   return { records: records.slice(0, MAX_COLLECTIONS), truncated: records.length > MAX_COLLECTIONS || page !== null };
 }
 
-async function walkChildren(root: StacRecord, url: string, progress: { refused: boolean }) {
+async function walkChildren(root: StacRecord, url: string, progress: Progress) {
   const records: Found[] = [];
   const seen = new Set<string>();
   let level = linksTo(root, "child", url);
@@ -95,6 +101,6 @@ async function walkChildren(root: StacRecord, url: string, progress: { refused: 
       else if (record?.type === "Catalog") level.push(...linksTo(record, "child", href));
     }
   }
-  truncated ||= level.some((href) => !seen.has(href)) || records.length > MAX_COLLECTIONS;
-  return { records: records.slice(0, MAX_COLLECTIONS), truncated };
+  truncated ||= level.some((href) => !seen.has(href));
+  return { records, truncated };
 }

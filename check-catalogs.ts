@@ -30,6 +30,8 @@ const routes: Record<string, (url: URL) => { status: number; body: string; heade
   "/strict": () => json({ type: "Catalog", links: [{ rel: "data", href: "/strict/collections" }] }),
   "/strict/collections": (url) =>
     url.searchParams.has("limit") ? { status: 400, body: "" } : json({ collections: [collection("s")], links: [] }),
+  "/busy": () => json({ type: "Catalog", links: [{ rel: "data", href: "/busy/collections" }] }),
+  "/busy/collections": (url) => (url.searchParams.has("limit") ? refuse() : json({ collections: [collection("b")], links: [] })),
   "/odd": () => json({ type: "Catalog", links: [{ rel: "data", href: "/odd/collections" }] }),
   "/odd/collections": () => json({ collections: {}, links: [{ rel: "next", href: "http://[bad" }] }),
   "/endless": () => json({ type: "Catalog", links: [{ rel: "data", href: "/endless/collections" }] }),
@@ -64,10 +66,11 @@ const routes: Record<string, (url: URL) => { status: number; body: string; heade
   "/static/broken.json": () => ({ status: 200, body: "<html>not json</html>" }),
 };
 
-const limits: (string | null)[] = [];
+const requested: URL[] = [];
+const requestsTo = (pathname: string) => requested.filter((url) => url.pathname === pathname);
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://local");
-  if (url.pathname === "/api/collections") limits.push(url.searchParams.get("limit"));
+  requested.push(url);
   const route = routes[url.pathname];
   if (!route) return void res.writeHead(404).end();
   const answer = route(url);
@@ -82,11 +85,15 @@ const base = `http://127.0.0.1:${port}`;
 const api = await readCollections(`${base}/api`);
 assert.deepEqual(api?.records.map((r) => r.record.id), ["a", "b", "c"], "follows next links");
 assert.equal(api?.records[0].href, `${base}/api/collections/a`, "href built from the listing when no self link");
-assert.equal(limits[0], "100", "asks for a big first page");
+assert.equal(requestsTo("/api/collections")[0].searchParams.get("limit"), "100", "asks for a big first page");
 assert.equal(api?.truncated, false);
 
 const strict = await readCollections(`${base}/strict`);
-assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is refused");
+assert.deepEqual(strict?.records.map((r) => r.record.id), ["s"], "falls back to the default page when limit is rejected");
+
+const busy = await readCollections(`${base}/busy`);
+assert.deepEqual(busy, { records: [], truncated: true, refused: true }, "a refused big page is reported as refused");
+assert.equal(requestsTo("/busy/collections").filter((url) => !url.searchParams.has("limit")).length, 0, "no fallback page from a refusing server");
 
 const odd = await readCollections(`${base}/odd`);
 assert.deepEqual(odd?.records, [], "a listing that is not an array and a malformed next link read as no collections");
@@ -94,6 +101,7 @@ assert.deepEqual(odd?.records, [], "a listing that is not an array and a malform
 const endless = await readCollections(`${base}/endless`);
 assert.equal(endless?.records.length, 500, "stops at the collection cap");
 assert.equal(endless?.truncated, true);
+assert.equal(requestsTo("/endless/collections").length, 5, "no page fetched past the cap");
 
 const walked = await readCollections(`${base}/static/catalog.json`);
 assert.deepEqual(walked?.records.map((r) => r.record.id).sort(), ["x", "y"], "walks sub-catalogs, skips broken and malformed children, lists a repeat link once");
@@ -108,9 +116,9 @@ const partly = await readCollections(`${base}/partly/catalog.json`);
 assert.deepEqual(partly?.records.map((r) => r.record.id), ["ok"]);
 assert.equal(partly?.refused, true, "a refused child is reported");
 
-const timedOut = { refused: false };
+const timedOut = { refused: false, timedOut: false };
 assert.equal(await getJson(`${base}/hanging`, timedOut, 200), null);
-assert.equal(timedOut.refused, true, "a timeout counts as a refusal");
+assert.deepEqual(timedOut, { refused: false, timedOut: true }, "a timeout is told apart from a refusal");
 
 console.log(`ok: api ${api?.records.length} over 2 pages, strict fallback, endless capped at ${endless?.records.length}, static ${walked?.records.length}, refusals and timeouts reported`);
 server.closeAllConnections();
