@@ -9,7 +9,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
-const { lineOf, SLOW_DOWN } = await import("./summaries.ts");
+const { lineOf, SLOW_DOWN, summaryOf } = await import("./summaries.ts");
 const { createServer } = await import("./server.ts");
 
 assert.equal(
@@ -47,10 +47,12 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/rain/collection.json": { status: 200, body: collection("rain", "Daily precipitation") },
   "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
   "/empty.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "gone/collection.json" }] } },
+  "/slow.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "hanging" }] } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
   requests++;
+  if (req.url === "/hanging") return;
   const route = routes[req.url ?? ""] ?? { status: 404 };
   res.writeHead(route.status, { "content-type": "application/json", ...route.headers }).end(JSON.stringify(route.body ?? {}));
 });
@@ -61,6 +63,7 @@ await updateCatalogs(() => [
   { url: `${base}/catalog.json`, title: "Local test" },
   { url: `${base}/refusing.json`, title: "Refusing" },
   { url: `${base}/empty.json`, title: "Empty" },
+  { url: `${base}/slow.json`, title: "Slow" },
 ]);
 
 const client = new Client({ name: "check", version: "0.0.0" });
@@ -77,11 +80,22 @@ try {
   assert.match(text(first), /burn: BURN\. 2020-01-01 to now\. Global\./, "a broken cache file reads as empty, description words match, markdown links removed");
   assert.doesNotMatch(text(first), /rain:/);
   const sent = requests;
+  const cache = JSON.parse(await fs.readFile(path.join(dataDir, ".summary-index.json"), "utf-8"));
+  for (const entry of Object.values(cache)) delete (entry as { timedOut?: boolean }).timedOut;
+  await fs.writeFile(path.join(dataDir, ".summary-index.json"), JSON.stringify(cache));
 
   const second = await search("precipitation", "Local test");
   assert.match(text(second), /rain: RAIN/);
   assert.match(text(second), /Read under an hour ago/);
   assert.equal(requests, sent, "a second search reads the cache, not the catalog");
+  assert.doesNotMatch(text(second), /did not answer in time/, "a cached entry without the timeout flag reads as complete");
+
+  const slow = await summaryOf({ url: `${base}/slow.json`, title: "Slow" }, 500);
+  assert.equal(typeof slow === "object" && slow.notes, " Some links did not answer in time, so the list may be incomplete.");
+  const beforeSlow = requests;
+  const slowCached = await search("rain", "Slow");
+  assert.equal(requests, beforeSlow, "a list with timed-out links is still cached");
+  assert.match(text(slowCached), /^In Slow: Some links did not answer in time, so the list may be incomplete\. Read under an hour ago\.\nrain: RAIN/, "the cached reply carries the note");
 
   const elevation = await search("elevation", "local");
   assert.match(text(elevation), /dem: DEM\. 2020-01-01 to now\. Area \[10, 20, 11, 21\]\./, "a 3D bbox drops its heights");
@@ -117,4 +131,4 @@ try {
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: lineOf, broken cache file recovered, keyword search over a local catalog, cache reused, slow-down and unknown catalog refused");
+console.log("ok: lineOf, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused");

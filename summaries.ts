@@ -18,6 +18,7 @@ interface CachedSummary {
   at: number;
   collections: CollectionSummary[];
   truncated: boolean;
+  timedOut?: boolean;
 }
 
 export const SLOW_DOWN =
@@ -127,7 +128,10 @@ const cacheSummary = (url: string, entry: CachedSummary) =>
     await replaceFile(summaryCacheFile, JSON.stringify(fresh));
   });
 
-export async function summaryOf(catalog: Catalog): Promise<{ collections: CollectionSummary[]; notes: string; refused: boolean } | string> {
+export async function summaryOf(
+  catalog: Catalog,
+  timeoutMs?: number,
+): Promise<{ collections: CollectionSummary[]; notes: string; refused: boolean } | string> {
   const cached = (await readSummaryCache())[catalog.url];
   let entry: CachedSummary;
   let notes = "";
@@ -137,14 +141,15 @@ export async function summaryOf(catalog: Catalog): Promise<{ collections: Collec
     const hours = Math.floor((Date.now() - entry.at) / 3_600_000);
     notes = hours ? ` Read ${hours} h ago.` : " Read under an hour ago.";
   } else {
-    const read = await readCollections(catalog.url);
+    const read = await readCollections(catalog.url, timeoutMs);
     if (!read) return `${catalog.title} did not answer.`;
     if (read.refused && !read.records.length) return SLOW_DOWN;
     refused = read.refused;
-    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated };
+    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
     else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
+  if (entry.timedOut) notes = ` Some links did not answer in time, so the list may be incomplete.${notes}`;
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
   return { collections: entry.collections, notes, refused };
 }

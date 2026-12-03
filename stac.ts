@@ -54,16 +54,21 @@ const linkTo = (record: StacRecord, rel: string, base: string) => linksTo(record
 // An API lists collections in pages at its `data` link, a static catalog as `child` links: https://github.com/radiantearth/stac-api-spec/blob/main/collections/README.md
 export async function readCollections(
   url: string,
-): Promise<{ records: Found[]; truncated: boolean; refused: boolean } | null> {
+  timeoutMs?: number,
+): Promise<{ records: Found[]; truncated: boolean; refused: boolean; timedOut?: boolean } | null> {
   const progress = { refused: false, timedOut: false };
-  const root = await getJson(url, progress);
+  const get = (href: string) => getJson(href, progress, timeoutMs);
+  const root = await get(url);
   if (!root) return progress.refused || progress.timedOut ? { records: [], truncated: true, refused: true } : null;
   const page = linkTo(root, "data", url);
-  const read = page ? await readPages(page, progress) : await walkChildren(root, url, progress);
-  return { ...read, refused: progress.refused || (progress.timedOut && (page !== null || !read.records.length)) };
+  const read = page ? await readPages(page, progress, get) : await walkChildren(root, url, get);
+  const refused = progress.refused || (progress.timedOut && (page !== null || !read.records.length));
+  return { ...read, refused, timedOut: !refused && progress.timedOut };
 }
 
-async function readPages(first: string, progress: Progress) {
+type Get = (href: string) => Promise<StacRecord | null>;
+
+async function readPages(first: string, progress: Progress, get: Get) {
   const listing = new URL(first);
   listing.search = "";
   const hrefOf = (c: StacRecord) =>
@@ -72,19 +77,19 @@ async function readPages(first: string, progress: Progress) {
   const bigPage = new URL(first);
   if (!bigPage.searchParams.has("limit")) bigPage.searchParams.set("limit", "100");
   // Some APIs reject `limit`, and those get their default page.
-  let body = await getJson(bigPage.href, progress);
-  if (!body && !progress.refused && !progress.timedOut && bigPage.href !== first) body = await getJson(first, progress);
+  let body = await get(bigPage.href);
+  if (!body && !progress.refused && !progress.timedOut && bigPage.href !== first) body = await get(first);
   let page: string | null = first;
   for (let fetches = 1; body && page; fetches++) {
     const listed = Array.isArray(body.collections) ? body.collections.filter(isRecord) : [];
     records.push(...listed.map((record) => ({ record, href: hrefOf(record) })));
     page = linkTo(body, "next", page);
-    body = page && fetches < MAX_FETCHES && records.length < MAX_COLLECTIONS ? await getJson(page, progress) : null;
+    body = page && fetches < MAX_FETCHES && records.length < MAX_COLLECTIONS ? await get(page) : null;
   }
   return { records: records.slice(0, MAX_COLLECTIONS), truncated: records.length > MAX_COLLECTIONS || page !== null };
 }
 
-async function walkChildren(root: StacRecord, url: string, progress: Progress) {
+async function walkChildren(root: StacRecord, url: string, get: Get) {
   const records: Found[] = [];
   const seen = new Set<string>();
   let level = linksTo(root, "child", url);
@@ -94,7 +99,7 @@ async function walkChildren(root: StacRecord, url: string, progress: Progress) {
     const batch = fresh.slice(0, MAX_FETCHES - seen.size);
     truncated ||= batch.length < fresh.length;
     for (const href of batch) seen.add(href);
-    const fetched = await mapLimit(batch, MAX_PARALLEL, async (href) => ({ href, record: await getJson(href, progress) }));
+    const fetched = await mapLimit(batch, MAX_PARALLEL, async (href) => ({ href, record: await get(href) }));
     level = [];
     for (const { href, record } of fetched) {
       if (record?.type === "Collection") records.push({ record, href });
