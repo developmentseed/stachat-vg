@@ -60,7 +60,7 @@ export async function readCollections(
   if (!root) return progress.refused || progress.timedOut ? { records: [], truncated: true, refused: true } : null;
   const page = linkTo(root, "data", url);
   const read = page ? await readPages(page, progress) : await walkChildren(root, url, progress);
-  return { ...read, refused: progress.refused || (page !== null && progress.timedOut) };
+  return { ...read, refused: progress.refused || (progress.timedOut && (page !== null || !read.records.length)) };
 }
 
 async function readPages(first: string, progress: Progress) {
