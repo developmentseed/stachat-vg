@@ -146,9 +146,9 @@ assert.equal((await readCollections(`${base}/stuck/catalog.json`, 500))?.refused
 assert.equal((await readCollections(`${base}/sluggish`, 500))?.refused, true, "a timed-out big page reads as busy");
 assert.equal(requestsTo("/sluggish/collections").length, 1, "no fallback page after a timed-out big page");
 
-const timedOut = { refused: false, timedOut: false };
+const timedOut = { refused: false, timedOut: false, skipped: false };
 assert.equal(await getJson(`${base}/hanging`, base, timedOut, 200), null);
-assert.deepEqual(timedOut, { refused: false, timedOut: true }, "a timeout is told apart from a refusal");
+assert.deepEqual(timedOut, { refused: false, timedOut: true, skipped: false }, "a timeout is told apart from a refusal");
 
 const allowed = ["https://8.8.8.8/x", "https://[2001:4860::8888]/", `${base}/any`];
 const refusedAddresses = [

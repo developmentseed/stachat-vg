@@ -12,7 +12,7 @@ interface Found {
 interface Progress {
   refused: boolean;
   timedOut: boolean;
-  skipped?: boolean;
+  skipped: boolean;
 }
 
 const MAX_COLLECTIONS = 500;
