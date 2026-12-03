@@ -8,6 +8,11 @@ assert.equal(contains([-64.8, -83.5, 48.9, 34.1], item), false, "a bbox in the w
 assert.equal(contains([-180, -90, 180, 90], item), true, "a global bbox holds any item");
 assert.equal(contains([170, -20, -170, 0], [175, -10, -175, -5]), true, "a bbox across the antimeridian holds its item");
 assert.equal(contains([170, -20, -170, 0], [0, -10, 10, -5]), false, "a bbox across the antimeridian does not hold the other side of the world");
+assert.equal(contains([0, -20, 10, 0], [5, -10, 2, -5]), false, "a narrow bbox does not hold an item across the antimeridian");
+assert.equal(contains([170, -20, -170, 0], [-175, -10, 175, -5]), false, "a bbox across the antimeridian does not hold an item spanning nearly the globe");
+assert.equal(contains([170, -20, -170, 0], [172, -10, 178, -5]), true, "a bbox across the antimeridian holds an item west of the line");
+assert.equal(contains([170, -20, -170, 0], [-178, -10, -172, -5]), true, "a bbox across the antimeridian holds an item east of the line");
+assert.equal(contains([-180, -90, 180, 90], [175, -10, -175, -5]), true, "a global bbox holds an item across the antimeridian");
 assert.equal(contains([-180, 10, 180, 0], [0, 2, 10, 8]), false, "a bbox with south past north is not plausible");
 assert.equal(contains([NaN, -90, 180, 90], item), false, "a bbox with a non-number does not hold anything");
 assert.equal(contains([-180, -90], item), false, "a short bbox does not hold anything");
@@ -32,6 +37,8 @@ assert.equal(periodicDay("2010-01-01", undefined, span), "2016-01-01", "with no 
 assert.equal(periodicDay("2030-01-15", undefined, span), "2022-12-31", "with no item, past the end draws the last day");
 assert.equal(periodicDay("2010-01-15", month("2010-01-01", "2010-01-31"), span), "2010-01-15", "an item before the declared start wins");
 assert.equal(periodicDay("2023-09-15", month("2023-09-01", "2023-09-30"), span), "2023-09-15", "an item past the declared end wins");
+assert.equal(periodicDay("1990-01-01", month("2023-09-01", "2023-09-30"), span), "2023-09-01", "an item that starts after the asked day draws its start");
+assert.equal(dayNote("1990-01-01", "2023-09-01"), "No data for 1990-01-01, so the map shows 2023-09-01.");
 assert.equal(periodicDay(undefined, month("2023-09-01", "2023-09-30"), span), "2023-09-01", "no day draws the newest item");
 assert.equal(periodicDay(undefined, undefined, span), "2022-12-31", "no day and no item falls back to the end of the range");
 assert.equal(periodicDay("2021-01-15", { properties: { datetime: "2021-01-01T00:00:00Z" } }, span), "2021-01-01", "an item with one date covers that day only");

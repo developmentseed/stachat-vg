@@ -1,11 +1,15 @@
 import { day, field, str } from "./summaries.ts";
 
 // A bbox with west past east crosses the antimeridian: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#spatial-extent-object
-const inLongitude = (x: number, w: number, e: number) => (w > e ? x >= w || x <= e : w <= x && x <= e);
+const eastOf = (w: number, e: number) => (w > e ? e + 360 : e);
 
 // Some catalogs list a collection bbox in the wrong axis order, which puts it somewhere else.
-export const contains = ([w, s, e, n]: number[], [iw, is, ie, inn]: number[]) =>
-  inLongitude(iw, w, e) && inLongitude(ie, w, e) && s <= is && n >= inn && s < n;
+export const contains = ([w, s, e, n]: number[], [iw, is, ie, inn]: number[]) => {
+  const east = eastOf(w, e);
+  const shift = iw < w ? 360 : 0;
+  const holdsLongitudes = east - w >= 360 || (w <= iw + shift && eastOf(iw, ie) + shift <= east);
+  return holdsLongitudes && s <= is && n >= inn && s < n;
+};
 
 // S3 refuses keys with an empty path segment, which some catalogs write as "//".
 export const singleSlashes = (href: string) => {
@@ -35,7 +39,7 @@ export function periodicDay(wanted: string | undefined, lastItem: unknown, [from
   const end = dateOf(field(props, "end_datetime")) ?? dateOf(at);
   if (!wanted) return start ?? to;
   if (!start || !end) return wanted < from ? from : wanted > to ? to : wanted;
-  return wanted <= end ? wanted : start;
+  return start <= wanted && wanted <= end ? wanted : start;
 }
 
 export const dayNote = (wanted: string | undefined, drawn: string) =>
