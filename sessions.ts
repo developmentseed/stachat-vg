@@ -5,6 +5,7 @@ import { DATA_DIR, replaceFile } from "./catalogs.ts";
 
 interface Session {
   catalog: string;
+  collection?: string;
 }
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -33,7 +34,7 @@ async function removeExpired() {
 export async function startSession(catalog: string): Promise<string> {
   await removeExpired();
   const session = randomUUID();
-  await replaceFile(sessionFile(session), JSON.stringify({ catalog } satisfies Session));
+  await saveSession(session, { catalog });
   return session;
 }
 
@@ -44,5 +45,6 @@ export async function readSession(session: string): Promise<Session | null> {
   return fs.readFile(sessionFile(session), "utf-8").then(JSON.parse, () => null);
 }
 
+export const saveSession = (session: string, state: Session) => replaceFile(sessionFile(session), JSON.stringify(state));
 export const saveSelection = (session: string, text: string) => replaceFile(selectionFile(session), text);
 export const readSelection = (session: string) => fs.readFile(selectionFile(session), "utf-8").catch(() => "");

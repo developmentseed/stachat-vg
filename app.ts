@@ -16,7 +16,8 @@ const app = createMcpExpressApp({ host: "127.0.0.1", allowedHosts: allowedHosts.
 serveEvents(app);
 
 app.post(path, async (req, res) => {
-  const server = createServer();
+  const protocol = req.get("x-forwarded-proto")?.split(",")[0].trim() === "https" ? "https" : req.protocol;
+  const server = createServer(`${protocol}://${req.get("host")}`);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {
     transport.close().catch(() => {});
