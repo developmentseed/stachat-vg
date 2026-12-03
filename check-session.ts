@@ -123,14 +123,21 @@ try {
   const update = (args: Record<string, unknown>) => call("update_view", { session, ...args });
   assert.match(text(await update({})), /Give what changes/);
   assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
-  assert.match(text(await update({ collection: "burn" })), /No open view is listening/, "says when no view listens");
+  assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}".+do not open more views`), "says when no view listens, once");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
   const view = await listen((opened.structuredContent as { events: string }).events);
   assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
-  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", datetime: "2020-03-01" });
+  assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", chose: true, datetime: "2020-03-01" }, "a named collection is marked as the chat's pick");
   await update({ bbox: [-10, 35, 30, 60] });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: local, collection: "burn", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection");
+  const reopened = (await call("open_view", { session })).structuredContent as { session: string; catalog: unknown; collection?: string; events: string };
+  assert.deepEqual([reopened.session, reopened.catalog, reopened.collection], [session, local, "burn"], "a reopened view keeps the session's catalog and collection");
+  assert.match(reopened.events, new RegExp(`/events\\?session=${session}$`), "and listens to the same session");
+  const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[] };
+  assert.deepEqual(listed.catalog, local, "the view lists the session's catalog");
+  assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
+  assert.match(text(await call("list_collections", { session: crypto.randomUUID() })), /Call open_view again/);
   await update({ catalog: "other" });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
@@ -157,4 +164,4 @@ try {
   await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");

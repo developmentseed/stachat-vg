@@ -5,9 +5,9 @@ import "leaflet/dist/leaflet.css";
 import { z } from "zod";
 import "./view.css";
 
-const ViewData = z.object({
-  session: z.string(),
-  catalog: z.object({ title: z.string() }),
+const Catalog = z.object({ url: z.string(), title: z.string() });
+const Listing = z.object({
+  catalog: Catalog,
   collections: z.array(
     z.object({
       id: z.string(),
@@ -18,8 +18,17 @@ const ViewData = z.object({
     }),
   ),
 });
-type View = z.infer<typeof ViewData>;
-type Collection = View["collections"][number];
+type Listing = z.infer<typeof Listing>;
+type Collection = Listing["collections"][number];
+const ViewData = Listing.extend({ session: z.string(), collection: z.string().optional(), events: z.string() });
+const Update = z.object({
+  catalog: Catalog,
+  collection: z.string().optional(),
+  chose: z.boolean().optional(),
+  datetime: z.string().optional(),
+  bbox: z.array(z.number()).optional(),
+});
+type Update = z.infer<typeof Update>;
 
 const Detail = z.object({
   providers: z.array(z.object({ name: z.string(), roles: z.array(z.string()) })),
@@ -72,18 +81,29 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
 new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
 const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { color: "#d1242f", weight: 3, fill: false, interactive: false });
 
-let view: View | undefined;
+let session = "";
+let view: Listing | undefined;
 let pickedId = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
+let updatesInOrder = Promise.resolve();
+let stream: EventSource | undefined;
 const rows = new Map<string, HTMLButtonElement>();
+const pickHint = el("picked").textContent;
+
+function boundsOf(bbox: number[] | null | undefined) {
+  const [w, s, e, n] = bbox ?? [];
+  if (bbox?.length !== 4 || !(w >= -180 && e <= 180 && s >= -90 && n <= 90 && w < e && s < n)) return undefined;
+  return L.latLngBounds([s, w], [n, e]);
+}
 
 function showOutline(bbox: number[] | null) {
-  const [w, s, e, n] = bbox ?? [];
-  if (bbox?.length !== 4 || !(w >= -180 && e <= 180 && s >= -90 && n <= 90 && w < e && s < n)) return void outline.remove();
-  const bounds = L.latLngBounds([s, w], [n, e]);
+  const bounds = boundsOf(bbox);
+  if (!bounds) return void outline.remove();
   outline.setBounds(bounds).addTo(map);
-  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
+  fit(bounds);
 }
+
+const fit = (bounds: L.LatLngBounds) => map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
 
 function facts(pairs: [string, string | null][]) {
   const list = document.createElement("dl");
@@ -117,9 +137,9 @@ function showDetail(c: Collection, result: CallToolResult | null) {
   );
 }
 
-async function pick(c: Collection) {
+async function pick(c: Collection, byChat = false) {
   if (!view) return;
-  const { session, catalog } = view;
+  const { catalog } = view;
   pickedId = c.id;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
   showOutline(c.bbox);
@@ -127,13 +147,14 @@ async function pick(c: Collection) {
   el("detail").hidden = false;
   el("card-title").textContent = c.title;
   el("card").replaceChildren(node("p", "Loading details…", "hint"));
-  el("detail").focus();
-  el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
-  const text = `In ${catalog.title.slice(0, 120)}, the user picked "${c.title.slice(0, 200)}" (collection id ${c.id.slice(0, 120)}), ${dates(c)}.`;
   void app
     .callServerTool({ name: "describe_collection", arguments: { session, id: c.id } })
     .catch(() => null)
     .then((result) => pickedId === c.id && showDetail(c, result));
+  if (byChat) return;
+  el("detail").focus();
+  el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
+  const text = `In ${catalog.title.slice(0, 120)}, the user picked "${c.title.slice(0, 200)}" (collection id ${c.id.slice(0, 120)}), ${dates(c)}.`;
   const saved = await (reportsInOrder = reportsInOrder.then(() => app.callServerTool({ name: "report_selection", arguments: { session, text } }).catch(() => null)));
   if (pickedId !== c.id) return;
   el("picked").textContent =
@@ -159,6 +180,63 @@ function row(c: Collection) {
   return item;
 }
 
+function showList(listing: Listing) {
+  view = listing;
+  rows.clear();
+  pickedId = "";
+  outline.remove();
+  el("detail").hidden = true;
+  el("list").hidden = false;
+  el("picked").textContent = pickHint;
+  el("title").textContent = listing.catalog.title;
+  el("counts").textContent = `${listing.collections.length} collections`;
+  el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
+}
+
+async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
+  let shown = view;
+  if (!shown) return;
+  const switched = catalog.url !== shown.catalog.url;
+  if (switched) {
+    const result = await app.callServerTool({ name: "list_collections", arguments: { session } }).catch(() => null);
+    if (view !== shown) return;
+    const listing = Listing.safeParse(result?.structuredContent).data;
+    if (listing?.catalog.url !== catalog.url) {
+      el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. This is still ${shown.catalog.title}. ${errorText(result, "")}`.trim();
+      return;
+    }
+    shown = listing;
+    showList(shown);
+  }
+  const c = shown.collections.find((x) => x.id === collection);
+  if (c && chose) void pick(c, true);
+  const bounds = boundsOf(bbox);
+  if (bounds) fit(bounds);
+  const changes = [
+    switched && `switched to ${catalog.title}`,
+    chose && `chose ${c?.title ?? `${collection}, which is not in this list`}`,
+    datetime && `set the day to ${datetime}`,
+    bounds && "moved the map",
+  ].filter(Boolean);
+  if (changes.length) el("picked").textContent = `The chat ${changes.join(", ")}.`;
+}
+
+function follow(events: string) {
+  stream?.close();
+  const current = (stream = new EventSource(events));
+  stream.onmessage = ({ data }) => {
+    let update: Update;
+    try {
+      update = Update.parse(JSON.parse(data));
+    } catch {
+      return;
+    }
+    updatesInOrder = updatesInOrder.then(() => (stream === current ? apply(update) : undefined)).catch(console.error);
+  };
+  stream.onopen = () => (el("following").hidden = true);
+  stream.onerror = () => (el("following").hidden = false);
+}
+
 const app = new App({ name: "stachat view", version: "0.0.0" });
 app.ontoolresult = (result) => {
   const parsed = ViewData.safeParse(result.structuredContent);
@@ -166,10 +244,10 @@ app.ontoolresult = (result) => {
     el("title").textContent = "The host did not pass a catalog to show.";
     return;
   }
-  view = parsed.data;
-  el("title").textContent = view.catalog.title;
-  el("counts").textContent = `${view.collections.length} collections`;
-  el("list").replaceChildren(...view.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
+  session = parsed.data.session;
+  showList(parsed.data);
+  follow(parsed.data.events);
+  if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection, chose: true });
 };
 app.onerror = console.error;
 void app.connect();

@@ -16,7 +16,8 @@ assert.ok(uri, "open_view names its view resource");
 if (existsSync(path.join(import.meta.dirname, "dist", "view.html"))) {
   const [content] = (await client.readResource({ uri })).contents;
   assert.ok("text" in content && content.text.startsWith("<!DOCTYPE html>"), "the view resource is the built HTML");
-  console.log("ok: open_view links the view, the view resource returns HTML");
+  assert.deepEqual((content._meta?.ui as { csp?: { connectDomains?: string[] } }).csp?.connectDomains, ["http://localhost"], "the view may reach the event streams");
+  console.log("ok: open_view links the view, the view resource returns HTML that may reach the event streams");
 } else {
   await assert.rejects(client.readResource({ uri }), /npm run build/, "an unbuilt view fails with a hint");
   console.log("skipped the HTML read: the view is not built, run npm run build first");

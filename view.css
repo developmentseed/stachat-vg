@@ -140,7 +140,8 @@ button:focus-visible,
   gap: 4px;
 }
 
-#picked {
+#picked,
+#following {
   margin: 8px 0 0;
   color: GrayText;
   font-size: 12px;
