@@ -1,0 +1,7 @@
+{
+  "name": "stachat",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "MCP App that puts STAC catalogs on a map inside a chat"
+}

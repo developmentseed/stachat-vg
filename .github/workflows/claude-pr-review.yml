@@ -1,0 +1,142 @@
+# Needs the CLAUDE_CODE_OAUTH_TOKEN repo secret, created with `claude setup-token`.
+name: Claude PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # The action fails with "401 Unauthorized - Workflow validation failed" on a PR that changes workflow files.
+    paths-ignore:
+      - '.github/workflows/**'
+
+jobs:
+  review:
+    # GitHub withholds the secret from runs on forked PRs.
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The action's plugin_marketplaces input takes no git ref, so the plugin is pinned here and passed as a local path.
+      - name: Fetch ponytail plugin (v4.8.4, pinned)
+        run: |
+          git init -q "$RUNNER_TEMP/ponytail"
+          git -C "$RUNNER_TEMP/ponytail" fetch -q --depth 1 \
+            https://github.com/DietrichGebert/ponytail.git \
+            bc9ee949d5f439e8b9f3bb92c6d6d3d1e6ebd324
+          git -C "$RUNNER_TEMP/ponytail" checkout -q FETCH_HEAD
+
+      - uses: anthropics/claude-code-action@86d88e619d8e6caf07b5c3944dd14f441c533718 # v1.0.243
+        id: claude
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without this the action aborts on runs started by the github-actions bot.
+          allowed_bots: "github-actions"
+          # Together these make one comment that the action updates in place on every push.
+          track_progress: true
+          use_sticky_comment: true
+          plugin_marketplaces: |
+            ${{ runner.temp }}/ponytail
+          plugins: |
+            ponytail@ponytail
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR: ${{ github.event.pull_request.number }}
+
+            Review this pull request's diff for correctness bugs, security
+            issues, and clear best-practice problems. Skip nits and anything
+            a linter or formatter already enforces.
+            Then read CODING_STANDARDS.md at the repo root and check the
+            lines this diff adds or changes against it. Each violation is a
+            blocking finding that names the rule as
+            `CODING_STANDARDS.md § <section>` and quotes it.
+            Also apply the ponytail-review skill (from the ponytail plugin) to
+            the same diff, hunting over-engineering: reinvented standard
+            library, unneeded dependencies, speculative abstractions, dead
+            flexibility. One line per finding: location, what to cut, what
+            replaces it. These findings are advisory and never block; list
+            them in a final **Simplify (ponytail)** section, omitted when
+            empty.
+
+            Post the review by calling
+            `mcp__github_comment__update_claude_comment` exactly once, with
+            the full review as the body. Your final message alone is not
+            shown to anyone. Do not create any other comment or review. The
+            review:
+            - Start with a single bold verdict line: `**No blocking issues,
+              safe to merge.**` when nothing is blocking, or `**Changes
+              requested, see findings below.**` when there are blocking
+              issues.
+            - Follow with a short bullet list of blocking findings, each
+              citing `path:line` and, where a concrete fix exists, a fenced
+              code block with the fix.
+            - If nothing is blocking, say so briefly; do not pad.
+          # This model needs Claude Code CLI 2.1.280 or newer, which the pinned action version installs.
+          claude_args: |
+            --model claude-opus-5-5
+            --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Read,Glob,Grep,ToolSearch"
+
+      # The action revokes its own token in its last step, so this uses the job's token.
+      - name: Append cost to review comment
+        if: steps.claude.outputs.execution_file != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          read -r cost ms turns < <(jq -r '[.[] | select(.type=="result")] | last |
+            if . == null then "" else "\(.total_cost_usd) \(.duration_ms | floor) \(.num_turns)" end' \
+            "$EXECUTION_FILE") || true
+          if [ -z "${cost:-}" ] || [ "$cost" = "null" ]; then exit 0; fi
+          footer=$(printf '\n\n---\n*Estimated review cost: $%.2f · %dm%02ds · %s turns*' \
+            "$cost" $((ms / 60000)) $((ms / 1000 % 60)) "$turns")
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.user.type == "Bot" and (.user.login | ascii_downcase | contains("claude"))) | .id' \
+            | tail -1) || true
+          # gh prints the error body to stdout when the API call fails.
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+            echo "::warning::cost footer skipped: no review comment found"
+            exit 0
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$RUNNER_TEMP/body.md"; then
+            echo "::warning::cost footer skipped: could not read comment $id"
+            exit 0
+          fi
+          printf '%s' "$footer" >> "$RUNNER_TEMP/body.md"
+          if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
+              -F body=@"$RUNNER_TEMP/body.md" > /dev/null; then
+            echo "::warning::cost footer skipped: could not update comment $id"
+          fi
+
+      # The action exits with success even when the model never posts the review and the placeholder comment stays.
+      - name: Verify review was posted
+        if: always() && steps.claude.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.user.type == "Bot" and (.user.login | ascii_downcase | contains("claude"))) | .id' \
+            | tail -1) || true
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::no Claude review comment found on PR #$PR_NUMBER"
+            exit 1
+          fi
+          body=$(gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body) || true
+          if printf '%s' "$body" | grep -qF -e 'No blocking issues' -e 'Changes requested'; then
+            echo "Review posted (verdict marker present)."
+            exit 0
+          fi
+          echo "::error::Claude posted no review, the sticky comment still shows the placeholder. Re-run this job."
+          exit 1
