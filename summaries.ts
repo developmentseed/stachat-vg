@@ -19,7 +19,10 @@ interface CachedSummary {
   collections: CollectionSummary[];
   truncated: boolean;
   timedOut?: boolean;
+  skipped?: boolean;
 }
+
+const NOT_ALLOWED = "plain http or a private network, which this server does not request";
 
 export const SLOW_DOWN =
   "The catalog is busy or did not answer in time, even after waiting. Tell the user and do not call it again for a few minutes.";
@@ -166,11 +169,13 @@ export async function summaryOf(
     const read = await readCollections(catalog.url, timeoutMs);
     if (!read) return `${catalog.title} did not answer.`;
     if (read.refused && !read.records.length) return SLOW_DOWN;
+    if (read.skipped && !read.records.length) return `${catalog.title} links only to addresses on ${NOT_ALLOWED}, so it cannot be read.`;
     refused = read.refused;
-    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut };
+    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut, skipped: read.skipped };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
     else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
+  if (entry.skipped) notes = ` Some links point at ${NOT_ALLOWED}, so the list may be incomplete.${notes}`;
   if (entry.timedOut) notes = ` Some links did not answer in time, so the list may be incomplete.${notes}`;
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
   return { collections: entry.collections, notes, refused };

@@ -68,6 +68,8 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
   "/empty.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "gone/collection.json" }] } },
   "/slow.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "hanging" }] } },
+  "/mixed.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "http://localhost/burn/collection.json" }] } },
+  "/fenced.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "http://localhost/burn/collection.json" }] } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
@@ -84,6 +86,8 @@ await updateCatalogs(() => [
   { url: `${base}/refusing.json`, title: "Refusing" },
   { url: `${base}/empty.json`, title: "Empty" },
   { url: `${base}/slow.json`, title: "Slow" },
+  { url: `${base}/mixed.json`, title: "Mixed" },
+  { url: `${base}/fenced.json`, title: "Fenced" },
 ]);
 
 const client = new Client({ name: "check", version: "0.0.0" });
@@ -123,6 +127,12 @@ try {
     /^Local test has 3 collections\. Read under an hour ago\. Dated 2020-01-01 to now\. 2 global, 1 regional\. Most frequent words in titles: (burn|rain|dem) \(1\), (burn|rain|dem) \(1\), (burn|rain|dem) \(1\)\.\nSearch with a keyword/,
     "no query gives an overview of the catalog",
   );
+
+  assert.match(text(await search("rain", "Mixed")), /^In Mixed: Some links point at plain http or a private network, which this server does not request, so the list may be incomplete\.\nrain: RAIN/);
+  assert.match(text(await search("rain", "Mixed")), /may be incomplete\. Read under an hour ago\./, "the cached reply carries the note");
+  const fenced = await search("rain", "Fenced");
+  assert.equal(fenced.isError, true);
+  assert.match(text(fenced), /^Fenced links only to addresses on plain http or a private network/, "a catalog whose every link is skipped says so, not that it has no datasets");
 
   const elevation = await search("elevation", "local");
   assert.match(text(elevation), /dem: DEM\. 2020-01-01 to now\. Area \[10, 20, 11, 21\]\./, "a 3D bbox drops its heights");

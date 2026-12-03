@@ -204,8 +204,9 @@ export function createServer(eventsOrigin: string): McpServer {
       if (typeof read === "string") return fail(read);
       const href = read.collections.find((c) => c.id === id)?.href;
       if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      const progress = { refused: false, timedOut: false };
-      const record = await getJson(href, progress);
+      const progress = { refused: false, timedOut: false, skipped: false };
+      const record = await getJson(href, catalog.url, progress);
+      if (progress.skipped) return fail(`${catalog.title} keeps this collection on plain http or a private network, which this server does not request.`);
       if (!record && (progress.refused || progress.timedOut)) return fail(SLOW_DOWN);
       if (!record || record.id !== id) return fail(`${catalog.title} did not return this collection.`);
       return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: toDetail(record, href) };
