@@ -4,7 +4,7 @@ import { z } from "zod";
 import { DEFAULT_CATALOG, fetchCatalogTitle, listCatalogsText, normalizeUrl, readCatalogs, writeCatalogs } from "./catalogs.ts";
 
 const SLOW_DOWN =
-  "The catalog asked us to slow down and still refused after waiting. Tell the user and do not call it again for a few minutes.";
+  "The catalog is busy or did not answer in time, even after waiting. Tell the user and do not call it again for a few minutes.";
 
 function reply(tool: string, modelText: string, viewData?: Record<string, unknown>): CallToolResult {
   console.error(`tool=${tool} model_chars=${modelText.length} view_chars=${viewData ? JSON.stringify(viewData).length : 0}`);

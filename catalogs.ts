@@ -15,8 +15,9 @@ const catalogsFile = path.join(import.meta.dirname, ".catalogs.json");
 export const readCatalogs = (): Promise<Catalog[]> => fs.readFile(catalogsFile, "utf-8").then(JSON.parse, () => []);
 
 export async function writeCatalogs(catalogs: Catalog[]) {
-  await fs.writeFile(`${catalogsFile}.tmp`, JSON.stringify(catalogs, null, 2));
-  await fs.rename(`${catalogsFile}.tmp`, catalogsFile);
+  const temporary = `${catalogsFile}.${process.pid}.tmp`;
+  await fs.writeFile(temporary, JSON.stringify(catalogs, null, 2));
+  await fs.rename(temporary, catalogsFile);
 }
 
 export const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
@@ -38,6 +39,6 @@ export async function fetchCatalogTitle(url: string, timeoutMs = 10_000): Promis
   if (!res.ok) return null;
   const body = (await res.json().catch(() => null)) as { stac_version?: unknown; links?: unknown; title?: unknown; id?: unknown } | null;
   if (!body?.stac_version || !Array.isArray(body.links)) return null;
-  const title = [body.title, body.id].find((v): v is string => typeof v === "string" && v.length > 0);
-  return { title: title ?? url };
+  const title = [body.title, body.id].find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  return { title: (title ?? url).replace(/\s+/g, " ").trim().slice(0, 200) };
 }
