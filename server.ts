@@ -91,6 +91,8 @@ export function createServer(): McpServer {
         }
         const found = await fetchCatalogTitle(address);
         if (found === "busy") return fail(SLOW_DOWN);
+        if (found === "unreachable") return fail(`Could not connect to ${address} (DNS, TLS or network failure). Nothing saved.`);
+        if (found === "redirected") return fail(`${address} redirects to another address. Ask the user for the final address. Nothing saved.`);
         if (!found) return fail(`${address} did not answer as a STAC catalog (no stac_version and links). Nothing saved.`);
         const next = await updateCatalogs((current) =>
           current.some((c) => c.url === address) ? current : [...current, { url: address, title: found.title }],
