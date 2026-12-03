@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { setTimeout as sleep } from "node:timers/promises";
 import { mapLimit, request, retryDelay } from "./request.ts";
 
 const now = Date.parse("2026-11-27T12:00:00Z");
@@ -23,6 +22,10 @@ const server = http.createServer((req, res) => {
   arrivals.push({ host: req.headers.host ?? "", path, at: Date.now() });
   hits[path] = (hits[path] ?? 0) + 1;
   if (path === "/flaky" && hits[path] < 3) {
+    res.writeHead(429, { "retry-after": "1" }).end();
+    return;
+  }
+  if (path === "/gate" && hits[path] === 1) {
     res.writeHead(429, { "retry-after": "1" }).end();
     return;
   }
@@ -49,21 +52,22 @@ const [bodies, otherHostAt] = await Promise.all([
 ]);
 assert.deepEqual(bodies, paths, "results keep input order");
 assert.ok(peak <= 4, `peak in flight was ${peak}`);
+const cappedPeak = peak;
 const starts = arrivals.filter((a) => a.host.startsWith("127.0.0.1")).map((a) => a.at);
 const gaps = starts.slice(1).map((t, i) => t - starts[i]);
 assert.ok(Math.min(...gaps) >= 150, `smallest gap between starts was ${Math.min(...gaps)} ms`);
 assert.ok(otherHostAt - begun < 150, `other host waited ${otherHostAt - begun} ms`);
 
 let start = Date.now();
-const [flaky] = await Promise.all([
-  request(`${base}/flaky`),
-  sleep(300).then(() => request(`${base}/neighbour`)),
-]);
+const flaky = await request(`${base}/flaky`);
 assert.equal(flaky.status, 200);
 assert.equal(hits["/flaky"], 3);
 assert.ok(Date.now() - start >= 2000, "waited for Retry-After twice");
-const neighbourAt = arrivals.find((a) => a.path === "/neighbour")!.at - start;
-assert.ok(neighbourAt >= 900, `a request to the refusing host waited too, it started after ${neighbourAt} ms`);
+
+await Promise.all([request(`${base}/gate`), ...[1, 2, 3, 4].map((i) => request(`${base}/queued-${i}`))]);
+const refusedAt = arrivals.find((a) => a.path === "/gate")!.at;
+const queuedAfter = Math.min(...arrivals.filter((a) => a.path.startsWith("/queued")).map((a) => a.at - refusedAt));
+assert.ok(queuedAfter >= 950, `requests already queued for the host waited out its hold, first one ${queuedAfter} ms after the refusal`);
 
 start = Date.now();
 const busy = await request(`${base}/busy`);
@@ -72,5 +76,5 @@ assert.equal(hits["/busy"], 3);
 assert.ok(Date.now() - start >= 3000, "backed off 1 s then 2 s");
 
 assert.deepEqual([...agents], ["stachat/0.0.0 (+https://github.com/vgeorge/stachat)"]);
-console.log(`ok: peak ${peak} in flight, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, agent ${[...agents][0]}`);
+console.log(`ok: peak ${cappedPeak} in flight through mapLimit, queued requests held, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, agent ${[...agents][0]}`);
 server.close();

@@ -1,8 +1,11 @@
+import PQueue from "p-queue";
+
 const USER_AGENT = "stachat/0.0.0 (+https://github.com/vgeorge/stachat)";
 
 const RETRY_STATUS = new Set([429, 503, 504]);
 const MAX_RETRIES = 2;
 const MAX_WAIT_MS = 10_000;
+const MIN_GAP_MS = 200;
 
 // Retry-After is delay-seconds or an HTTP-date: https://www.rfc-editor.org/rfc/rfc9110#field.retry-after
 export function retryDelay(retryAfter: string | null, attempt: number, now = Date.now()): number {
@@ -13,41 +16,41 @@ export function retryDelay(retryAfter: string | null, attempt: number, now = Dat
   return Math.min(wait, MAX_WAIT_MS);
 }
 
-const MIN_GAP_MS = 200;
-const nextStart = new Map<string, number>();
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const queues = new Map<string, PQueue>();
+const holds = new Map<string, { until: number; timer: NodeJS.Timeout }>();
 
-function reserveSlot(url: string): Promise<unknown> {
-  const host = new URL(url).host;
-  const now = Date.now();
-  const start = Math.max(now, nextStart.get(host) ?? 0);
-  nextStart.set(host, start + MIN_GAP_MS);
-  return sleep(start - now);
+function queueFor(host: string): PQueue {
+  let queue = queues.get(host);
+  if (!queue) queues.set(host, (queue = new PQueue({ intervalCap: 1, interval: MIN_GAP_MS, strict: true })));
+  return queue;
+}
+
+function hold(host: string, queue: PQueue, ms: number) {
+  const until = Date.now() + ms;
+  const current = holds.get(host);
+  if (current && current.until >= until) return;
+  clearTimeout(current?.timer);
+  queue.pause();
+  const timer = setTimeout(() => {
+    holds.delete(host);
+    queue.start();
+  }, ms);
+  holds.set(host, { until, timer });
 }
 
 export async function request(url: string, init: RequestInit = {}): Promise<Response> {
+  const host = new URL(url).host;
+  const queue = queueFor(host);
   const headers = new Headers(init.headers);
   headers.set("user-agent", USER_AGENT);
   for (let attempt = 0; ; attempt++) {
-    await reserveSlot(url);
-    const res = await fetch(url, { ...init, headers });
+    const res = await queue.add(() => fetch(url, { ...init, headers }));
     if (!RETRY_STATUS.has(res.status) || attempt === MAX_RETRIES) return res;
     await res.body?.cancel();
-    const host = new URL(url).host;
-    const retryAt = Date.now() + retryDelay(res.headers.get("retry-after"), attempt);
-    nextStart.set(host, Math.max(nextStart.get(host) ?? 0, retryAt));
+    hold(host, queue, retryDelay(res.headers.get("retry-after"), attempt));
   }
 }
 
-export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
+export function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  return new PQueue({ concurrency: limit }).addAll(items.map((item) => () => fn(item)));
 }
