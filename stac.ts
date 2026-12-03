@@ -2,13 +2,9 @@ import { mapLimit, request, RETRY_STATUS } from "./request.ts";
 
 type StacRecord = Record<string, unknown>;
 
-export interface Found {
+interface Found {
   record: StacRecord;
   href: string;
-}
-
-interface Progress {
-  refused: boolean;
 }
 
 const MAX_COLLECTIONS = 500;
@@ -19,7 +15,7 @@ const MAX_PARALLEL = 4;
 export const isRecord = (value: unknown): value is StacRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export const getJson = (url: string, progress: Progress, timeoutMs = 15_000): Promise<StacRecord | null> =>
+export const getJson = (url: string, progress: { refused: boolean }, timeoutMs = 15_000): Promise<StacRecord | null> =>
   request(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) })
     .then(async (res) => {
       if (!res.ok) {
@@ -62,7 +58,7 @@ export async function readCollections(
   return { ...read, refused: progress.refused };
 }
 
-async function readPages(first: string, progress: Progress) {
+async function readPages(first: string, progress: { refused: boolean }) {
   const listing = new URL(first);
   listing.search = "";
   const hrefOf = (c: StacRecord) =>
@@ -82,7 +78,7 @@ async function readPages(first: string, progress: Progress) {
   return { records: records.slice(0, MAX_COLLECTIONS), truncated: records.length > MAX_COLLECTIONS || page !== null };
 }
 
-async function walkChildren(root: StacRecord, url: string, progress: Progress) {
+async function walkChildren(root: StacRecord, url: string, progress: { refused: boolean }) {
   const records: Found[] = [];
   const seen = new Set<string>();
   let level = linksTo(root, "child", url);

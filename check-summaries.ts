@@ -13,11 +13,11 @@ const { lineOf, SLOW_DOWN } = await import("./summaries.ts");
 const { createServer } = await import("./server.ts");
 
 assert.equal(
-  lineOf({ id: "fires", title: "Fires", bbox: [-180, -90, 180, 90], start: "2020-01-01", end: null, href: "" }),
+  lineOf({ id: "fires", title: "Fires", bbox: [-180, -90, 180, 90], start: "2020-01-01", end: null, text: "" }),
   "fires: Fires. 2020-01-01 to now. Global.",
 );
 assert.equal(
-  lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, href: "" }),
+  lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, text: "" }),
   "lake: Lake. No dates. Area [-1.2, 2, 3, 4].",
 );
 

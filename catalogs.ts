@@ -20,14 +20,18 @@ export const readCatalogs = (): Promise<Catalog[]> =>
     throw e;
   });
 
+export async function replaceFile(file: string, text: string) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temporary, text);
+  await fs.rename(temporary, file);
+}
+
 const writes = new PQueue({ concurrency: 1 });
 
 export const updateCatalogs = (change: (catalogs: Catalog[]) => Catalog[]): Promise<Catalog[]> =>
   writes.add(async () => {
     const next = change(await readCatalogs());
-    const temporary = `${catalogsFile}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(next, null, 2));
-    await fs.rename(temporary, catalogsFile);
+    await replaceFile(catalogsFile, JSON.stringify(next, null, 2));
     return next;
   });
 
