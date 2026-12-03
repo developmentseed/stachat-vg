@@ -21,13 +21,13 @@ assert.equal(
   "lake: Lake. No dates. Area [-1.2, 2, 3, 4].",
 );
 
-const collection = (id: string, description: string) => ({
+const collection = (id: string, description: string, bbox = [-180, -90, 180, 90]) => ({
   type: "Collection",
   id,
   title: id.toUpperCase(),
   description,
   keywords: ["satellite"],
-  extent: { spatial: { bbox: [[-180, -90, 180, 90]] }, temporal: { interval: [["2020-01-01T00:00:00Z", null]] } },
+  extent: { spatial: { bbox: [bbox] }, temporal: { interval: [["2020-01-01T00:00:00Z", null]] } },
   links: [],
 });
 const routes: Record<string, { status: number; body?: unknown; headers?: Record<string, string> }> = {
@@ -38,9 +38,11 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
       links: [
         { rel: "child", href: "burn/collection.json" },
         { rel: "child", href: "rain/collection.json" },
+        { rel: "child", href: "dem/collection.json" },
       ],
     },
   },
+  "/dem/collection.json": { status: 200, body: collection("dem", "Elevation model", [10, 20, -100, 11, 21, 3000]) },
   "/burn/collection.json": { status: 200, body: collection("burn", "Active [fire](https://example.com) detections") },
   "/rain/collection.json": { status: 200, body: collection("rain", "Daily precipitation") },
   "/refusing.json": { status: 429, headers: { "retry-after": "0" } },
@@ -81,6 +83,9 @@ try {
   assert.match(text(second), /Read under an hour ago/);
   assert.equal(requests, sent, "a second search reads the cache, not the catalog");
 
+  const elevation = await search("elevation", "local");
+  assert.match(text(elevation), /dem: DEM\. 2020-01-01 to now\. Area \[10, 20, 11, 21\]\./, "a 3D bbox drops its heights");
+
   const none = await search("snow", "local");
   assert.match(text(none), /No datasets in Local test match "snow"/);
 
@@ -99,6 +104,9 @@ try {
   const unwritable = await search("rain", "local");
   assert.match(text(unwritable), /rain: RAIN/, "a cache that cannot be written still answers");
   await fs.rmdir(cacheFile);
+
+  await fs.writeFile(cacheFile, "null");
+  assert.match(text(await search("rain", "local")), /rain: RAIN/, "a cache file that is not an object reads as empty");
 
   const unknown = await search("fire", "nowhere");
   assert.equal(unknown.isError, true);

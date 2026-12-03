@@ -52,7 +52,9 @@ export function lineOf(c: CollectionSummary): string {
 function toSummary(c: Record<string, unknown>): CollectionSummary {
   const extent = c.extent;
   const [start, end] = list(list(field(field(extent, "temporal"), "interval"))[0]);
-  const bbox = list(list(field(field(extent, "spatial"), "bbox"))[0]).slice(0, 4);
+  const corners = list(list(field(field(extent, "spatial"), "bbox"))[0]);
+  // A 3D bbox lists heights after each corner: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#spatial-extent-object
+  const bbox = corners.length === 6 ? [corners[0], corners[1], corners[3], corners[4]] : corners;
   const keywords = list(c.keywords).filter((k) => typeof k === "string");
   return {
     id: str(c.id),
@@ -65,7 +67,11 @@ function toSummary(c: Record<string, unknown>): CollectionSummary {
 }
 
 const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
-  fs.readFile(summaryCacheFile, "utf-8").then(JSON.parse).catch(() => ({}));
+  fs
+    .readFile(summaryCacheFile, "utf-8")
+    .then(JSON.parse)
+    .then((cache: Record<string, CachedSummary>) => (isRecord(cache) ? cache : {}))
+    .catch(() => ({}));
 const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary => !!entry && Date.now() - entry.at < SUMMARY_TTL_MS;
 
 const cacheWrites = new PQueue({ concurrency: 1 });
