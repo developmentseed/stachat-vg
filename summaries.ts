@@ -1,25 +1,21 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import PQueue from "p-queue";
-import { type Catalog, DATA_DIR } from "./catalogs.ts";
-import { type Found, isRecord, readCollections } from "./stac.ts";
+import { type Catalog, DATA_DIR, replaceFile } from "./catalogs.ts";
+import { isRecord, readCollections } from "./stac.ts";
 
-export interface CollectionSummary {
+interface CollectionSummary {
   id: string;
   title: string;
   bbox: number[] | null;
   start: string | null;
   end: string | null;
-  href: string;
-}
-
-interface Indexed extends CollectionSummary {
   text: string;
 }
 
 interface CachedSummary {
   at: number;
-  collections: Indexed[];
+  collections: CollectionSummary[];
   truncated: boolean;
 }
 
@@ -53,7 +49,7 @@ export function lineOf(c: CollectionSummary): string {
   return `${c.id}: ${c.title}. ${dates}. ${area}.`;
 }
 
-function toSummary({ record: c, href }: Found): Indexed {
+function toSummary(c: Record<string, unknown>): CollectionSummary {
   const extent = c.extent;
   const [start, end] = list(list(field(field(extent, "temporal"), "interval"))[0]);
   const bbox = list(list(field(field(extent, "spatial"), "bbox"))[0]).slice(0, 4);
@@ -64,7 +60,6 @@ function toSummary({ record: c, href }: Found): Indexed {
     bbox: bbox.length === 4 && bbox.every(Number.isFinite) ? (bbox as number[]) : null,
     start: day(str(start)),
     end: day(str(end)),
-    href,
     text: plain(`${keywords.join(" ")} ${str(c.description)}`, 600).toLowerCase(),
   };
 }
@@ -80,12 +75,10 @@ const cacheSummary = (url: string, entry: CachedSummary) =>
     const all = await readSummaryCache();
     all[url] = entry;
     const fresh = Object.fromEntries(Object.entries(all).filter(([, e]) => isFresh(e)));
-    const temporary = `${summaryCacheFile}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(fresh));
-    await fs.rename(temporary, summaryCacheFile);
+    await replaceFile(summaryCacheFile, JSON.stringify(fresh));
   });
 
-export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexed[]; notes: string } | string> {
+export async function summaryOf(catalog: Catalog): Promise<{ collections: CollectionSummary[]; notes: string } | string> {
   const cached = (await readSummaryCache())[catalog.url];
   let entry: CachedSummary;
   let notes = "";
@@ -97,7 +90,7 @@ export async function summaryOf(catalog: Catalog): Promise<{ collections: Indexe
     const read = await readCollections(catalog.url);
     if (!read) return `${catalog.title} did not answer.`;
     if (read.refused && !read.records.length) return SLOW_DOWN;
-    entry = { at: Date.now(), collections: read.records.map(toSummary), truncated: read.truncated };
+    entry = { at: Date.now(), collections: read.records.map(({ record }) => toSummary(record)), truncated: read.truncated };
     if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
     else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   }
