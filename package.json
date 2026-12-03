@@ -9,13 +9,17 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "check": "node check-polite.ts && node check-catalogs.ts"
+    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts",
+    "serve": "node main.ts",
+    "serve:stdio": "node main.ts --stdio"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "p-queue": "^10.0.0"
   }
 }
