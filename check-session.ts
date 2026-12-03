@@ -119,8 +119,8 @@ try {
   await fs.rm(cacheFile);
 
   const preview = await call("preview_collection", { session, id: "burn" });
-  assert.equal(text(preview), "Only collections of NASA VEDA can be drawn so far.");
-  assert.deepEqual(preview.structuredContent, { available: false, reason: text(preview) }, "a catalog with no known tiler is not drawn");
+  assert.equal(text(preview), "The collection links no item this server can read, so there is no file to draw.");
+  assert.deepEqual(preview.structuredContent, { available: false, reason: text(preview) }, "a collection that cannot be drawn says why");
   assert.match(text(await call("preview_collection", { session, id: "nope" })), /has no collection/, "previews only collections of the session's catalog");
   assert.equal((await call("preview_collection", { session, id: "burn", datetime: "2020-03-01T00:00:00Z" })).isError, true, "a day is a plain date");
   assert.match(text(await call("preview_collection", { session: guess(), id: "burn" })), /Copy it exactly from the open_view result/);

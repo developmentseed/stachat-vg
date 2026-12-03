@@ -78,24 +78,62 @@ const routes: Record<string, unknown> = {
     extent: { spatial: { bbox: [[-180, -90, 180, 90]] } },
   },
 };
+const web = "https://93.184.215.14";
+const tiff = (href: string, profile = "") => ({ href, type: `image/tiff; application=geotiff${profile}` });
+const files: Record<string, Record<string, unknown>> = {
+  rgb: {
+    plain: tiff(`${web}/plain.tif`),
+    aot: tiff(`${web}/aot.tif`, "; profile=cloud-optimized"),
+    rgb: { ...tiff(`${web}/rgb.tif`, "; profile=cloud-optimized"), title: "True colour", roles: ["visual"] },
+  },
+  one: { data: tiff(`${web}/one.tif`) },
+  slashes: { data: tiff(`${web}//a//b.tif`) },
+  huge: { data: tiff(`${web}/huge.tif`) },
+  odd: { data: tiff(`${web}/odd.tif`) },
+  private: { data: tiff("https://10.0.0.1/x.tif") },
+  bucket: { data: tiff("s3://a<b/x.tif") },
+  pictures: { thumbnail: { href: `${web}/x.png`, type: "image/png" } },
+  polar: { data: tiff(`${web}/one.tif`) },
+};
+const band = (low: unknown, high: unknown) => ({ percentile_2: low, percentile_98: high, max: 1e9 });
+const statistics: Record<string, unknown> = {
+  [`${web}/rgb.tif`]: { b1: band(1, 2.34567), b2: band(3, 4), b3: band(5, 6), b4: band(7, 8) },
+  [`${web}/one.tif`]: { b1: band(0.123456, 9.87654) },
+  [`${web}/a/b.tif`]: { b1: band(0, 1) },
+  [`${web}/huge.tif`]: { b1: band(0, 1), padding: huge.repeat(2) },
+  [`${web}/odd.tif`]: { b1: band("1", null) },
+};
+routes["/c/static"] = { id: "static", links: [{ rel: "item", href: "/i/static.json" }] };
+routes["/i/static.json"] = { id: "static-item", bbox: [1, 2, 3, 4], properties: { datetime: "2019-01-01T00:00:00Z" }, assets: { data: tiff(`${web}/one.tif`) } };
+for (const id of Object.keys(files)) {
+  routes[`/c/${id}`] = { id, extent: { temporal: { interval: [["2020-01-01T00:00:00Z", null]] } }, links: [{ rel: "items", href: `/c/${id}/items` }] };
+}
 const asked: string[] = [];
 const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
   if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items") return res.writeHead(503, { "retry-after": "0" }).end();
+  const fileId = url.pathname.match(/^\/c\/(\w+)\/items$/)?.[1] ?? "";
   const items =
     url.pathname === "/c/no2/items"
       ? url.searchParams.get("bbox") === "0,0,1,1" ? [] : [september]
       : url.pathname === "/c/rounded/items"
         ? [{ ...september, bbox: [-97.009, 27.99, -93.99, 31.017] }]
-        : [];
-  const body = url.pathname.endsWith("/items") ? { features: items } : routes[url.pathname];
+        : files[fileId]
+          ? [{ id: `${fileId}-item`, bbox: fileId === "polar" ? [0, -90, 1, -89] : [1, 2, 3, 4], properties: { datetime: "2020-05-05T10:00:00Z" }, assets: files[fileId] }]
+          : [];
+  const body =
+    url.pathname === "/tiler/cog/statistics"
+      ? statistics[url.searchParams.get("url") ?? ""]
+      : url.pathname.endsWith("/items") ? { features: items } : routes[url.pathname];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
 });
 await new Promise<void>((resolve) => catalog.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(catalog.address() as { port: number }).port}`;
 const tiler = "https://tiler.example/raster";
-const preview = (id: string, datetime?: string, bbox?: number[]) => previewFor(base, `${base}/c/${id}`, id, datetime, bbox, tiler);
+const preview = (id: string, datetime?: string, bbox?: number[]) => previewFor(base, `${base}/c/${id}`, id, datetime, bbox, { tiler });
+const fromFile = (id: string, datetime?: string) => previewFor(base, `${base}/c/${id}`, id, datetime, undefined, { tiler: `${base}/tiler`, fromFile: true });
+const statisticsAsked = () => asked.filter((a) => a.startsWith("/tiler/")).map((a) => new URLSearchParams(a.split("?")[1]).get("url"));
 
 try {
   const drawn = await preview("no2", "2030-01-15", [0, 0, 1, 1]);
@@ -150,7 +188,7 @@ try {
     available: false,
     reason: "The catalog gives no display settings for this collection, so the tiler cannot colour it.",
   });
-  assert.deepEqual(await previewFor(base, `${base}/c/no2`, "other", undefined, undefined, tiler), { available: false, reason: "The catalog did not return this collection." });
+  assert.deepEqual(await previewFor(base, `${base}/c/no2`, "other", undefined, undefined, { tiler }), { available: false, reason: "The catalog did not return this collection." });
   assert.deepEqual(
     await preview("fenced"),
     { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` },
@@ -158,6 +196,57 @@ try {
   );
   assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
   assert.deepEqual(await preview("slow", "2021-01-15"), { available: false, reason: SLOW_DOWN }, "a refused items read is not drawn");
+
+  const rgb = await fromFile("rgb", "2020-06-01");
+  assert.ok(rgb.available);
+  assert.ok(rgb.tiles.startsWith(`${base}/tiler/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?`), "file tiles come from the chosen tiler");
+  assert.deepEqual(
+    [...new URL(rgb.tiles.replace(/\{(\w)\}/g, "$1")).searchParams],
+    [["url", `${web}/rgb.tif`], ["rescale", "1,2.35"], ["rescale", "3,4"], ["rescale", "5,6"], ["bidx", "1"], ["bidx", "2"], ["bidx", "3"]],
+    "the cloud-optimized visual file wins and draws its first three bands as RGB",
+  );
+  assert.deepEqual({ ...rgb, tiles: undefined }, {
+    available: true,
+    tiles: undefined,
+    datetime: "2020-05-05",
+    dates: [],
+    span: null,
+    bounds: [1, 2, 3, 4],
+    dashed: true,
+    range: null,
+    colormap: null,
+    notes: [
+      "No data for 2020-06-01, so the map shows 2020-05-05.",
+      "Shows one file of this collection (True colour, item rgb-item) through the shared tiler, coloured from its 2nd to 98th percentile. It is not the whole collection.",
+    ],
+  });
+  const one = await fromFile("one");
+  assert.ok(one.available);
+  assert.deepEqual([one.range, one.colormap, new URL(one.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")], [[0.123, 9.88], "viridis", ["0.123,9.88"]]);
+  const slashes = await fromFile("slashes");
+  assert.ok(slashes.available);
+  assert.match(slashes.notes.at(-1) ?? "", /double slash/, "a repaired address says so");
+  assert.deepEqual(statisticsAsked().slice(-2), [`${web}//a//b.tif`, `${web}/a/b.tif`], "the given address is tried first");
+  const unreadable = "The shared tiler could not read this collection's file. It may not be public, or not a cloud-optimized GeoTIFF.";
+  assert.deepEqual(await fromFile("huge"), { available: false, reason: unreadable }, "an oversized statistics reply is not read");
+  assert.deepEqual(await fromFile("odd"), { available: false, reason: unreadable }, "statistics that are not numbers are refused");
+  const notPublic = { available: false, reason: `The collection's file is at an address ${NOT_ALLOWED}, so the shared tiler is not given it.` };
+  const before = statisticsAsked().length;
+  assert.deepEqual(await fromFile("private"), notPublic);
+  assert.deepEqual(
+    await fromFile("bucket"),
+    { available: false, reason: "The collection's item gives no readable address for its file." },
+    "an address that does not parse is not passed on",
+  );
+  assert.equal(statisticsAsked().length, before, "the tiler is never given those addresses");
+  const fromStatic = await fromFile("static");
+  assert.equal(fromStatic.available && fromStatic.datetime, "2019-01-01", "a static catalog's first item link is read");
+  assert.deepEqual(
+    await fromFile("polar"),
+    { available: false, reason: "The collection's first file lies near a pole, outside what the map shows. Give an area to draw a file there." },
+    "a file past the map's latitudes is not drawn",
+  );
+  assert.deepEqual(await fromFile("pictures"), { available: false, reason: "The collection's item has no GeoTIFF file, so the tiler has nothing to draw." });
 } finally {
   catalog.close();
 }

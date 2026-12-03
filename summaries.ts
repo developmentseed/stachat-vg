@@ -43,7 +43,7 @@ export function corners(value: unknown): number[] | null {
 }
 
 // STAC descriptions may use CommonMark: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#collection-fields
-const plain =(value: unknown, max: number) =>
+export const plain =(value: unknown, max: number) =>
   str(value)
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\s+/g, " ")
