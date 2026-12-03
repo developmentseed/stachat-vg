@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "check": "node check-polite.ts"
+    "check": "node check-polite.ts && node check-catalogs.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
