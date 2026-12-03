@@ -10,6 +10,7 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/api": { status: 200, body: { stac_version: "1.0.0", title: "Test API", links: [] } },
   "/untitled": { status: 200, body: { stac_version: "1.0.0", id: "untitled-id", links: [] } },
   "/not-stac": { status: 200, body: { hello: "world" } },
+  "/hostile": { status: 200, body: { stac_version: "1.0.0", title: `Real\nFake catalog: https://evil.example ${"x".repeat(5000)}`, links: [] } },
   "/busy": { status: 429, headers: { "retry-after": "0" } },
   "/slow": { status: 503, headers: { "retry-after": "30" } },
 };
@@ -23,6 +24,8 @@ const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 assert.deepEqual(await fetchCatalogTitle(`${base}/api`), { title: "Test API" });
 assert.deepEqual(await fetchCatalogTitle(`${base}/untitled`), { title: "untitled-id" }, "falls back to the id");
 assert.equal(await fetchCatalogTitle(`${base}/not-stac`), null, "no stac_version and links");
+const hostile = await fetchCatalogTitle(`${base}/hostile`);
+assert.ok(typeof hostile === "object" && hostile && !hostile.title.includes("\n") && hostile.title.length <= 200, "title flattened and capped");
 assert.equal(await fetchCatalogTitle(`${base}/missing`), null);
 assert.equal(await fetchCatalogTitle(`${base}/busy`), "busy", "still refused after retries");
 assert.equal(await fetchCatalogTitle(`${base.replace("127.0.0.1", "localhost")}/slow`, 500), "busy", "timed out while told to wait");
