@@ -105,7 +105,7 @@ try {
   assert.match(await fs.readFile(cacheFile, "utf-8"), /"href":"http/, "and rewritten with them");
   const elsewhere = { [local.url]: { ...old[local.url], collections: [{ ...old[local.url].collections[0], href: "http://localhost/burn/collection.json" }] } };
   await fs.writeFile(cacheFile, JSON.stringify(elsewhere));
-  assert.match(text(await call("describe_collection", { session, id: "burn" })), /keeps this collection on plain http or a private network/, "a stored address that is not allowed is not requested");
+  assert.match(text(await call("describe_collection", { session, id: "burn" })), /keeps this collection at an address this server does not request \(not https, or on a private network\)/, "a stored address that is not allowed is not requested");
   await fs.rm(cacheFile);
   routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
   busy.add("/rain/collection.json");

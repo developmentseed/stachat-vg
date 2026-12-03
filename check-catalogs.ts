@@ -155,6 +155,7 @@ const refusedAddresses = [
   "http://8.8.8.8/",
   "https://user:pw@8.8.8.8/",
   "file:///etc/passwd",
+  "s3://bucket/collection.json",
   "javascript:alert(1)",
   `http://localhost:${port}/`,
   `https://127.0.0.1:${port}/`,

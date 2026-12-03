@@ -69,7 +69,7 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/empty.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "gone/collection.json" }] } },
   "/slow.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "hanging" }] } },
   "/mixed.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "http://localhost/burn/collection.json" }] } },
-  "/fenced.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "http://localhost/burn/collection.json" }] } },
+  "/fenced.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "s3://bucket/burn/collection.json" }, { rel: "child", href: "gone/collection.json" }] } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
@@ -128,11 +128,15 @@ try {
     "no query gives an overview of the catalog",
   );
 
-  assert.match(text(await search("rain", "Mixed")), /^In Mixed: Some links point at plain http or a private network, which this server does not request, so the list may be incomplete\.\nrain: RAIN/);
+  assert.match(text(await search("rain", "Mixed")), /^In Mixed: Some links point at addresses this server does not request \(not https, or on a private network\), so the list may be incomplete\.\nrain: RAIN/);
   assert.match(text(await search("rain", "Mixed")), /may be incomplete\. Read under an hour ago\./, "the cached reply carries the note");
   const fenced = await search("rain", "Fenced");
   assert.equal(fenced.isError, true);
-  assert.match(text(fenced), /^Fenced links only to addresses on plain http or a private network/, "a catalog whose every link is skipped says so, not that it has no datasets");
+  assert.equal(
+    text(fenced),
+    "None of the collections of Fenced could be read. Some of its links point at addresses this server does not request (not https, or on a private network).",
+    "a catalog with an s3 link and a missing one says what is known, not that it has no datasets",
+  );
 
   const elevation = await search("elevation", "local");
   assert.match(text(elevation), /dem: DEM\. 2020-01-01 to now\. Area \[10, 20, 11, 21\]\./, "a 3D bbox drops its heights");
