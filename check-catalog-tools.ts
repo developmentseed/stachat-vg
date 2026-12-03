@@ -44,6 +44,9 @@ assert.match(text(listed), /NASA VEDA \(default\): https:\/\/openveda\.cloud\/ap
 const plainHttp = await call("add_catalog", { url: "http://example.com/stac" });
 assert.equal(plainHttp.isError, true, "https only");
 
+const looseForm = await call("add_catalog", { url: "https:OPENVEDA.cloud/api/stac/" });
+assert.match(text(looseForm), /Already saved/, "an address is compared in its parsed form");
+
 const removeDefault = await call("remove_catalog", { url: "https://openveda.cloud/api/stac/" });
 assert.equal(removeDefault.isError, true);
 assert.match(text(removeDefault), /cannot be removed/);

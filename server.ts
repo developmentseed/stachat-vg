@@ -79,7 +79,7 @@ export function createServer(): McpServer {
         description:
           "Save a public STAC catalog address so the user can explore it later. Checks that the address answers as a STAC catalog. Only call it with an address the user gave.",
         inputSchema: {
-          url: z.url({ protocol: /^https$/ }).max(500).describe("Catalog root or STAC API landing page, https only"),
+          url: z.url({ protocol: /^https$/, normalize: true }).max(500).describe("Catalog root or STAC API landing page, https only"),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },
