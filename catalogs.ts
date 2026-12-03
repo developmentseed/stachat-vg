@@ -13,6 +13,12 @@ export const DEFAULT_CATALOG: Catalog = { url: "https://openveda.cloud/api/stac"
 
 // Files, not memory, because Claude Desktop runs several copies of a stdio server that share nothing else.
 export const DATA_DIR = process.env.STACHAT_DATA_DIR ?? import.meta.dirname;
+await fs
+  .mkdir(DATA_DIR, { recursive: true })
+  .then(() => fs.access(DATA_DIR, fs.constants.W_OK))
+  .catch((e: NodeJS.ErrnoException) => {
+    throw new Error(`STACHAT_DATA_DIR ${DATA_DIR} is not a folder this server can write to (${e.code}).`);
+  });
 const catalogsFile = path.join(DATA_DIR, ".catalogs.json");
 
 export async function readCatalogs(): Promise<Catalog[]> {
