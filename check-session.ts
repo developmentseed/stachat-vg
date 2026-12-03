@@ -112,6 +112,13 @@ try {
   assert.equal(text(await call("describe_collection", { session, id: "rain" })), SLOW_DOWN, "a collection missing from a partly refused read says busy");
   busy.clear();
 
+  const preview = await call("preview_collection", { session, id: "burn" });
+  assert.equal(text(preview), "Only collections of NASA VEDA can be drawn so far.");
+  assert.deepEqual(preview.structuredContent, { available: false, reason: text(preview) }, "a catalog with no known tiler is not drawn");
+  assert.match(text(await call("preview_collection", { session, id: "nope" })), /has no collection/, "previews only collections of the session's catalog");
+  assert.equal((await call("preview_collection", { session, id: "burn", datetime: "2020-03-01T00:00:00Z" })).isError, true, "a day is a plain date");
+  assert.match(text(await call("preview_collection", { session: crypto.randomUUID(), id: "burn" })), /Call open_view again/);
+
   const update = (args: Record<string, unknown>) => call("update_view", { session, ...args });
   assert.match(text(await update({})), /Give what changes/);
   assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");

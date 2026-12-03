@@ -31,9 +31,16 @@ const SUMMARY_TTL_MS = 24 * 60 * 60 * 1000;
 const summaryCacheFile = path.join(DATA_DIR, ".summary-index.json");
 
 export const str = (value: unknown) => (typeof value === "string" ? value : "");
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 export const field = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
 export const day = (iso: string) => iso.slice(0, 10) || null;
+
+export function corners(value: unknown): number[] | null {
+  const all = list(value);
+  // A 3D bbox lists heights after each corner: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#spatial-extent-object
+  const bbox = all.length === 6 ? [all[0], all[1], all[3], all[4]] : all;
+  return bbox.length === 4 && bbox.every(Number.isFinite) ? (bbox as number[]) : null;
+}
 
 // STAC descriptions may use CommonMark: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#collection-fields
 const plain =(value: unknown, max: number) =>
@@ -79,14 +86,11 @@ export function overviewOf(collections: CollectionSummary[]): string {
 function toSummary(c: Record<string, unknown>) {
   const extent = c.extent;
   const [start, end] = list(list(field(field(extent, "temporal"), "interval"))[0]);
-  const corners = list(list(field(field(extent, "spatial"), "bbox"))[0]);
-  // A 3D bbox lists heights after each corner: https://github.com/radiantearth/stac-spec/blob/master/collection-spec/collection-spec.md#spatial-extent-object
-  const bbox = corners.length === 6 ? [corners[0], corners[1], corners[3], corners[4]] : corners;
   const keywords = list(c.keywords).filter((k) => typeof k === "string");
   return {
     id: str(c.id),
     title: str(c.title) || str(c.id),
-    bbox: bbox.length === 4 && bbox.every(Number.isFinite) ? (bbox as number[]) : null,
+    bbox: corners(list(field(field(extent, "spatial"), "bbox"))[0]),
     start: day(str(start)),
     end: day(str(end)),
     text: plain(`${keywords.join(" ")} ${str(c.description)}`, 600).toLowerCase(),

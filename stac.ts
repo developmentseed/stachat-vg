@@ -80,7 +80,7 @@ const linksTo = (record: StacRecord, rel: string, base: string) =>
     .filter((l) => isRecord(l) && l.rel === rel)
     .flatMap((l) => resolve(l.href, base) ?? []);
 
-const linkTo = (record: StacRecord, rel: string, base: string) => linksTo(record, rel, base)[0] ?? null;
+export const linkTo = (record: StacRecord, rel: string, base: string) => linksTo(record, rel, base)[0] ?? null;
 
 // An API lists collections in pages at its `data` link, a static catalog as `child` links: https://github.com/radiantearth/stac-api-spec/blob/main/collections/README.md
 export async function readCollections(

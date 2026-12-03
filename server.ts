@@ -14,6 +14,7 @@ import {
   updateCatalogs,
 } from "./catalogs.ts";
 import { publish } from "./events.ts";
+import { previewFor } from "./preview.ts";
 import { NO_SESSION, readSelection, readSession, saveSelection, saveSession, startSession } from "./sessions.ts";
 import { getJson } from "./stac.ts";
 import { lineOf, NOT_ALLOWED, overviewOf, SLOW_DOWN, summaryOf, toDetail } from "./summaries.ts";
@@ -210,6 +211,34 @@ export function createServer(eventsOrigin: string): McpServer {
       if (!record && (progress.refused || progress.timedOut)) return fail(SLOW_DOWN);
       if (!record || record.id !== id) return fail(`${catalog.title} did not return this collection.`);
       return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: toDetail(record, href) };
+    },
+  );
+
+  registerAppTool(
+    server,
+    "preview_collection",
+    {
+      title: "Preview a collection",
+      description: "Tile settings to draw one collection of the session's catalog on the map, for a day and an optional area. Called by the view.",
+      inputSchema: { session: SESSION, id: z.string().max(200), datetime: z.iso.date().optional(), bbox: BBOX.optional() },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session, id, datetime, bbox }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail(NO_SESSION);
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail(catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail(read);
+      const href = read.collections.find((c) => c.id === id)?.href;
+      if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      const preview =
+        catalog.url === DEFAULT_CATALOG.url
+          ? await previewFor(catalog.url, href, id, datetime, bbox)
+          : { available: false as const, reason: "Only collections of NASA VEDA can be drawn so far." };
+      const text = preview.available ? [`${id} drawn for ${preview.datetime}.`, ...preview.notes].join(" ") : preview.reason;
+      return { ...reply("preview_collection", text), structuredContent: preview };
     },
   );
 
