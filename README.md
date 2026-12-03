@@ -44,7 +44,8 @@ All optional, read from the environment.
 
 | Variable | Effect |
 | --- | --- |
-| `PORT` | Port of the HTTP transport |
+| `PORT` | Port of the HTTP transport, which also serves the views' event streams |
+| `EVENTS_PORT` | Port of the views' event streams in stdio mode, 3003 when unset. The first copy of the server to start holds it, the others publish through it |
 | `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions and selections, the source folder when unset |
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>`, so only people with the full address reach it |
 | `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to, local ones only when unset |

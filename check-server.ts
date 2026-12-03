@@ -51,6 +51,7 @@ await served({}, async () => {
   await client.close();
   assert.equal(await statusOf("/mcp", { method: "GET" }), 405, "POST only");
   assert.equal(await statusOf("/mcp", { host: "example.test" }), 403, "only local hosts by default");
+  assert.equal(await statusOf(`/events?session=${crypto.randomUUID()}`, { method: "GET" }), 404, "the HTTP app serves event streams");
 });
 
 await served({ MCP_PATH_TOKEN: "check-token", ALLOWED_HOSTS: "example.test, 127.0.0.1", STACHAT_FIXED_CATALOGS: "1" }, async () => {
