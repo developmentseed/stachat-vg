@@ -163,7 +163,11 @@ export function createServer(eventsOrigin: string): McpServer {
         }
       }
       await saveSession(session, { catalog: catalog.url, collection: id });
-      if (!(await publish(session, { catalog, collection: id, datetime, bbox }))) {
+      const sent = await publish(session, { catalog, collection: id, datetime, bbox }).catch(async (error) => {
+        await saveSession(session, state);
+        throw error;
+      });
+      if (!sent) {
         await saveSession(session, state);
         return fail("No open view is listening in this chat. Call open_view with this session to open it again.");
       }

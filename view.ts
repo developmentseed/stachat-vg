@@ -199,23 +199,20 @@ function showList(listing: Listing) {
   el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
 }
 
-async function listSessionCatalog() {
-  const result = await app.callServerTool({ name: "list_collections", arguments: { session } }).catch(() => null);
-  return { result, listing: Listing.safeParse(result?.structuredContent).data };
-}
-
 async function apply({ catalog, collection, datetime, bbox }: Update) {
   let shown = view;
   if (!shown) return;
   const switched = catalog.url !== shown.catalog.url;
   if (switched) {
-    const { result, listing } = await listSessionCatalog();
+    const result = await app.callServerTool({ name: "list_collections", arguments: { session } }).catch(() => null);
     if (view !== shown) return;
+    const listing = Listing.safeParse(result?.structuredContent).data;
     if (listing?.catalog.url !== catalog.url) {
       el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. ${errorText(result, "")}`.trim();
       return;
     }
-    showList((shown = listing));
+    shown = listing;
+    showList(shown);
   }
   const c = shown.collections.find((x) => x.id === collection);
   if (c && (c.id !== pickedId || el("detail").hidden)) void pick(c, true);
