@@ -97,6 +97,7 @@ async function send(session: string, data: unknown): Promise<number> {
   }
   if (!res.ok) {
     await res.body?.cancel();
+    if (res.status === 413) throw new RangeError(`event over ${MAX_EVENT_CHARS} characters`);
     return 0;
   }
   return ((await res.json()) as { sent: number }).sent;
