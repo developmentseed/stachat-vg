@@ -9,6 +9,7 @@ assert.equal(retryDelay(null, 1, now), 2000);
 assert.equal(retryDelay("100", 0, now), 10_000, "capped");
 assert.equal(retryDelay("Fri, 27 Nov 2026 12:00:03 GMT", 0, now), 3000);
 assert.equal(retryDelay("garbage", 1, now), 2000, "unparseable falls back to backoff");
+assert.equal(retryDelay(" ", 0, now), 1000, "blank falls back to backoff");
 
 const agents = new Set<string>();
 const hits: Record<string, number> = {};

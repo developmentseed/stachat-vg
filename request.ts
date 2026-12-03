@@ -11,7 +11,7 @@ const MIN_GAP_MS = 200;
 export function retryDelay(retryAfter: string | null, attempt: number, now = Date.now()): number {
   const seconds = Number(retryAfter);
   const fromHeader =
-    retryAfter == null ? NaN : Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - now;
+    !retryAfter?.trim() ? NaN : Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - now;
   const wait = Number.isFinite(fromHeader) && fromHeader >= 0 ? fromHeader : 1000 * 2 ** attempt;
   return Math.min(wait, MAX_WAIT_MS);
 }
@@ -34,7 +34,7 @@ function hold(host: string, queue: PQueue, ms: number) {
   const timer = setTimeout(() => {
     holds.delete(host);
     queue.start();
-  }, ms).unref();
+  }, ms);
   holds.set(host, { until, timer });
 }
 

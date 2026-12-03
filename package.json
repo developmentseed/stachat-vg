@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "description": "MCP App that puts STAC catalogs on a map inside a chat",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "typecheck": "tsc",
     "check": "node check-polite.ts"
