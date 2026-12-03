@@ -19,6 +19,10 @@ Allowed, one line each
 
 Comments describe behaviour, not exact values. Never commented-out code, section banners or bare issue numbers. Link an issue with its full URL.
 
+## Exports
+
+An unused export loses `export` until a second file needs it. `npm run check` enforces this with `fallow dead-code`.
+
 ## Private references
 
 Code, comments, commit messages and pull request bodies name no people and link no private trackers, repositories or documents.

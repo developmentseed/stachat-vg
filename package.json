@@ -9,13 +9,14 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts && node check-catalog-tools.ts && node check-summaries.ts",
+    "check": "node check-polite.ts && node check-catalogs.ts && node check-server.ts && node check-catalog-tools.ts && node check-summaries.ts && fallow dead-code",
     "serve": "node main.ts",
     "serve:stdio": "node main.ts --stdio"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
+    "fallow": "^3.49.0",
     "typescript": "^5.9.3"
   },
   "dependencies": {
