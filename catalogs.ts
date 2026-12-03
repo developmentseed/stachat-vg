@@ -22,7 +22,6 @@ export const readCatalogs = (): Promise<Catalog[]> =>
 
 const writes = new PQueue({ concurrency: 1 });
 
-// Reads the saved list right before writing, one change at a time, so parallel calls do not drop each other's change.
 export const updateCatalogs = (change: (catalogs: Catalog[]) => Catalog[]): Promise<Catalog[]> =>
   writes.add(async () => {
     const next = change(await readCatalogs());
