@@ -1,4 +1,3 @@
-// Transport setup follows https://github.com/modelcontextprotocol/ext-apps/blob/main/examples/basic-server-vanillajs/main.ts
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -27,5 +26,5 @@ if (process.argv.includes("--stdio")) {
       }
     }
   });
-  app.listen(port, "127.0.0.1", () => console.error(`stachat on http://localhost:${port}/mcp`));
+  app.listen(port, "127.0.0.1", () => console.error(`stachat on http://127.0.0.1:${port}/mcp`));
 }

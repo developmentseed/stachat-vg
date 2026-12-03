@@ -11,11 +11,17 @@ await stdio.close();
 
 const port = "3992";
 const server = spawn(process.execPath, ["main.ts"], { env: { ...process.env, PORT: port }, stdio: ["ignore", "ignore", "pipe"] });
-await new Promise<void>((resolve) => server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve()));
-const http = new Client({ name: "check", version: "0.0.0" });
-await http.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
-assert.equal(http.getServerVersion()?.name, "stachat", "HTTP transport answers");
-await http.close();
-server.kill();
+try {
+  await new Promise<void>((resolve, reject) => {
+    server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve());
+    server.on("exit", (code) => reject(new Error(`server exited with ${code} before listening`)));
+  });
+  const http = new Client({ name: "check", version: "0.0.0" });
+  await http.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+  assert.equal(http.getServerVersion()?.name, "stachat", "HTTP transport answers");
+  await http.close();
+} finally {
+  server.kill();
+}
 
 console.log("ok: stdio and HTTP transports answer as stachat");
