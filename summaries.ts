@@ -190,7 +190,9 @@ export async function summaryOf(catalog: Catalog, timeoutMs?: number, busyMs = B
   if (held && Date.now() - held.at < busyMs) return held.reply;
   const reply = readSummary(catalog, timeoutMs);
   reads.set(catalog.url, { at: Infinity, reply });
-  const done = await reply.finally(() => reads.delete(catalog.url));
-  if (typeof done === "string" || done.refused) reads.set(catalog.url, { at: Date.now(), reply });
-  return done;
+  reply.then(
+    (done) => (typeof done === "string" || done.refused ? reads.set(catalog.url, { at: Date.now(), reply }) : reads.delete(catalog.url)),
+    () => reads.delete(catalog.url),
+  );
+  return reply;
 }
