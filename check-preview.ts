@@ -87,6 +87,7 @@ const files: Record<string, Record<string, unknown>> = {
     rgb: { ...tiff(`${web}/rgb.tif`, "; profile=cloud-optimized"), title: "True colour", roles: ["visual"] },
   },
   one: { data: tiff(`${web}/one.tif`) },
+  shaded: { data: { ...tiff(`${web}/one.tif`), roles: ["visual"] } },
   two: { data: tiff(`${web}/two.tif`) },
   bright: { data: tiff(`${web}/bright.tif`) },
   flat: { data: tiff(`${web}/flat.tif`) },
@@ -219,8 +220,8 @@ try {
   assert.ok(rgb.tiles.startsWith(`${base}/tiler/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?`), "file tiles come from the chosen tiler");
   assert.deepEqual(
     [...new URL(rgb.tiles.replace(/\{(\w)\}/g, "$1")).searchParams],
-    [["url", `${web}/rgb.tif`], ["rescale", "1,2.34568"], ["rescale", "3,4"], ["rescale", "5,6"], ["bidx", "1"], ["bidx", "2"], ["bidx", "3"]],
-    "the cloud-optimized visual file wins and draws its first three bands as RGB",
+    [["url", `${web}/rgb.tif`], ["bidx", "1"], ["bidx", "2"], ["bidx", "3"]],
+    "the cloud-optimized visual file wins and draws its first three bands in their stored colours",
   );
   assert.deepEqual({ ...rgb, tiles: undefined }, {
     available: true,
@@ -234,12 +235,18 @@ try {
     colormap: null,
     notes: [
       "No data for 2020-06-01, so the map shows 2020-05-05.",
-      "Shows one file of this collection (True colour, item rgb-item) through the shared tiler, coloured from its 2nd to 98th percentile. It is not the whole collection.",
+      "Shows one file of this collection (True colour, item rgb-item) through the shared tiler, in the colours stored in it. It is not the whole collection.",
     ],
   });
   const one = await fromFile("one");
   assert.ok(one.available);
   assert.deepEqual([one.range, one.colormap, new URL(one.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")], [[0.000123457, 0.000987654], "viridis", ["0.000123457,0.000987654"]]);
+  const shaded = await fromFile("shaded");
+  assert.deepEqual(
+    shaded.available && [shaded.colormap, new URL(shaded.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")],
+    ["viridis", ["0.000123457,0.000987654"]],
+    "a one-band visual file keeps its colour map stretch",
+  );
   const two = await fromFile("two");
   assert.ok(two.available);
   assert.deepEqual(new URL(two.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("bidx"), ["1"], "a two-band file draws its first band");
