@@ -17,6 +17,14 @@ const Listing = z.object({
       end: z.string().nullable(),
     }),
   ),
+  overview: z.object({
+    start: z.string().nullable(),
+    end: z.string().nullable(),
+    global: z.number(),
+    regional: z.number(),
+    unknown: z.number(),
+    words: z.array(z.tuple([z.string(), z.number()])),
+  }),
 });
 type Listing = z.infer<typeof Listing>;
 type Collection = Listing["collections"][number];
@@ -266,6 +274,14 @@ function showList(listing: Listing) {
   el("picked").textContent = pickHint;
   el("title").textContent = listing.catalog.title;
   el("counts").textContent = `${listing.collections.length} collections`;
+  const { start, end, global, regional, unknown, words } = listing.overview;
+  el("overview").textContent = [
+    start ? `Dated ${start} to ${end ?? "now"}.` : "No dates.",
+    `${global} global, ${regional} regional${unknown ? `, ${unknown} with no area` : ""}.`,
+    words.length ? `Frequent title words: ${words.slice(0, 6).map(([w]) => w).join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
 }
 

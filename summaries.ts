@@ -65,12 +65,9 @@ export function lineOf(c: CollectionSummary): string {
 
 const FILLER = new Set("the and for from with over per into via data dataset datasets product products version".split(" "));
 
-export function overviewOf(collections: CollectionSummary[]): string {
+export function overviewFacts(collections: CollectionSummary[]) {
   const starts = collections.flatMap((c) => c.start ?? []).sort();
   const ends = collections.filter((c) => c.start).map((c) => c.end);
-  const span = starts.length
-    ? `Dated ${starts[0]} to ${ends.includes(null) ? "now" : ends.sort().at(-1)}`
-    : "No dates";
   const global = collections.filter((c) => c.bbox && isGlobal(c.bbox)).length;
   const unknown = collections.filter((c) => !c.bbox).length;
   const counts = new Map<string, number>();
@@ -80,8 +77,20 @@ export function overviewOf(collections: CollectionSummary[]): string {
       if (w.length >= 3 && w.length <= 30 && !/^\d+$/.test(w) && !FILLER.has(w)) counts.set(w, (counts.get(w) ?? 0) + 1);
     }
   }
-  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 25);
-  return `${span}. ${global} global, ${collections.length - global - unknown} regional${unknown ? `, ${unknown} with no area` : ""}.${top.length ? ` Most frequent words in titles: ${top.map(([w, n]) => `${w} (${n})`).join(", ")}.` : ""}`;
+  return {
+    start: starts[0] ?? null,
+    end: ends.includes(null) ? null : (ends.sort().at(-1) ?? null),
+    global,
+    regional: collections.length - global - unknown,
+    unknown,
+    words: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 25),
+  };
+}
+
+export function overviewOf(collections: CollectionSummary[]): string {
+  const { start, end, global, regional, unknown, words } = overviewFacts(collections);
+  const span = start ? `Dated ${start} to ${end ?? "now"}` : "No dates";
+  return `${span}. ${global} global, ${regional} regional${unknown ? `, ${unknown} with no area` : ""}.${words.length ? ` Most frequent words in titles: ${words.map(([w, n]) => `${w} (${n})`).join(", ")}.` : ""}`;
 }
 
 function toSummary(c: Record<string, unknown>) {
