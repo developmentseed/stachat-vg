@@ -155,8 +155,9 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
     const drawn = bands.slice(0, rgb ? 3 : 1).map((pair) => pair.map(round));
     const flat = drawn.some(([low, high]) => low === high);
     if (flat && !rgb) return "The collection's file holds one value almost everywhere, so a colour map would show nothing.";
+    const stored = flat || (rgb && list(field(asset, "roles")).includes("visual"));
     const params = new URLSearchParams({ url: file });
-    if (!flat) for (const [low, high] of drawn) params.append("rescale", `${low},${high}`);
+    if (!stored) for (const [low, high] of drawn) params.append("rescale", `${low},${high}`);
     for (const b of rgb ? ["1", "2", "3"] : ["1"]) params.append("bidx", b);
     if (!rgb) params.set("colormap_name", "viridis");
     const name = plain(field(asset, "title"), 80) || plain(key, 80);
@@ -165,7 +166,7 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
       range: rgb ? null : drawn[0],
       colormap: rgb ? null : "viridis",
       notes: [
-        `Shows one file of this collection (${name}, item ${plain(field(item, "id"), 100) || "unnamed"}) through the shared tiler, ${flat ? "in the colours stored in it" : "coloured from its 2nd to 98th percentile"}. It is not the whole collection.`,
+        `Shows one file of this collection (${name}, item ${plain(field(item, "id"), 100) || "unnamed"}) through the shared tiler, ${stored ? "in the colours stored in it" : "coloured from its 2nd to 98th percentile"}. It is not the whole collection.`,
         ...(note ? [note] : []),
       ],
     };
