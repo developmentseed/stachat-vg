@@ -70,23 +70,27 @@ try {
 
   const { opened, session } = await open();
   assert.match(session, /^[0-9a-f]{20}$/, "a session id is 80 random bits in 20 hex characters");
-  assert.match(text(opened), new RegExp(`^session: ${session}\\nCopy this id exactly .*\\nThe view lists the 1 collections of Local test`), "the id stands on its own line");
+  assert.match(text(opened), new RegExp(`^session: ${session}\\nCopy this id exactly .*\\nThe view shows the summary and the 1 collections of Local test`), "the id stands on its own line");
   const miscopied = `${session.slice(0, 14)}${guess().slice(0, 8)}`;
   const refused = await call("get_selection", { session: miscopied });
   assert.equal(refused.isError, true, "a right head with an invented, too long tail is refused");
   assert.match(text(refused), /20 characters.*Copy it exactly from the open_view result in this chat and call this tool again/, "and told to copy the id again");
   assert.equal((await fetch(`${eventsOrigin}/events?session=${miscopied}`)).status, 404, "the event stream wants the exact id");
   assert.equal((await call("get_selection", { session: guess() })).isError, true, "a well-formed guess does not get in");
-  assert.match(text(opened), /No dates\. 0 global, 0 regional, 1 with no area\. Most frequent words in titles: burn \(1\)\. The user/, "the reply carries the overview");
+  assert.doesNotMatch(text(opened), /global|Most frequent/, "the reply leaves the summary to the view");
+  assert.match(text(opened), /Write one short sentence, not the summary\. If the user sees no view, call search_collections without a query\.$/, "and points a host with no view at the text summary");
+  assert.ok(text(opened).length < 450, "the reply stays short");
+  const overview = { start: null, end: null, global: 0, regional: 0, unknown: 1, words: [["burn", 1]] };
   assert.deepEqual(
     opened.structuredContent,
     {
       session,
       catalog: local,
       collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null }],
+      overview,
       events: `${eventsOrigin}/events?session=${session}`,
     },
-    "lists the catalog's collections with nothing picked, and the view's event stream",
+    "lists the catalog's collections and its summary with nothing picked, and the view's event stream",
   );
 
   assert.match(text(await call("get_selection", { session })), /Nothing selected yet/);
@@ -147,8 +151,9 @@ try {
   const reopened = (await call("open_view", { session })).structuredContent as { session: string; catalog: unknown; collection?: string; events: string };
   assert.deepEqual([reopened.session, reopened.catalog, reopened.collection], [session, local, "burn"], "a reopened view keeps the session's catalog and collection");
   assert.match(reopened.events, new RegExp(`/events\\?session=${session}$`), "and listens to the same session");
-  const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[] };
+  const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[]; overview: unknown };
   assert.deepEqual(listed.catalog, local, "the view lists the session's catalog");
+  assert.deepEqual(listed.overview, overview, "with its summary, so the summary follows a catalog switch");
   assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
   assert.match(text(await call("list_collections", { session: guess() })), /Copy it exactly from the open_view result/);
   await update({ catalog: "other" });
