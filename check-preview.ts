@@ -90,6 +90,8 @@ const files: Record<string, Record<string, unknown>> = {
   two: { data: tiff(`${web}/two.tif`) },
   bright: { data: tiff(`${web}/bright.tif`) },
   flat: { data: tiff(`${web}/flat.tif`) },
+  height: { data: tiff(`${web}/height.tif`) },
+  pressure: { data: tiff(`${web}/pressure.tif`) },
   slashes: { data: tiff(`${web}//a//b.tif`) },
   huge: { data: tiff(`${web}/huge.tif`) },
   odd: { data: tiff(`${web}/odd.tif`) },
@@ -102,11 +104,13 @@ const files: Record<string, Record<string, unknown>> = {
 };
 const band = (low: unknown, high: unknown) => ({ percentile_2: low, percentile_98: high, max: 1e9 });
 const statistics: Record<string, unknown> = {
-  [`${web}/rgb.tif`]: { b1: band(1, 2.34567), b2: band(3, 4), b3: band(5, 6), b4: band(7, 8) },
-  [`${web}/one.tif`]: { b1: band(0.123456, 9.87654) },
+  [`${web}/rgb.tif`]: { b1: band(1, 2.3456789), b2: band(3, 4), b3: band(5, 6), b4: band(7, 8) },
+  [`${web}/one.tif`]: { b1: band(0.000123456789, 0.000987654321) },
   [`${web}/two.tif`]: { b1: band(0, 1), b2: band(2, 3) },
   [`${web}/bright.tif`]: { b1: band(255, 255), b2: band(0, 255), b3: band(0, 255) },
-  [`${web}/flat.tif`]: { b1: band(7, 7.0001) },
+  [`${web}/flat.tif`]: { b1: band(7, 7) },
+  [`${web}/height.tif`]: { b1: band(1521, 1524) },
+  [`${web}/pressure.tif`]: { b1: band(101200, 101400), b2: band(0, 255), b3: band(0, 255) },
   [`${web}/a/b.tif`]: { b1: band(0, 1) },
   [`${web}/huge.tif`]: { b1: band(0, 1), padding: huge.repeat(2) },
   [`${web}/odd.tif`]: { b1: band("1", null) },
@@ -215,7 +219,7 @@ try {
   assert.ok(rgb.tiles.startsWith(`${base}/tiler/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?`), "file tiles come from the chosen tiler");
   assert.deepEqual(
     [...new URL(rgb.tiles.replace(/\{(\w)\}/g, "$1")).searchParams],
-    [["url", `${web}/rgb.tif`], ["rescale", "1,2.35"], ["rescale", "3,4"], ["rescale", "5,6"], ["bidx", "1"], ["bidx", "2"], ["bidx", "3"]],
+    [["url", `${web}/rgb.tif`], ["rescale", "1,2.34568"], ["rescale", "3,4"], ["rescale", "5,6"], ["bidx", "1"], ["bidx", "2"], ["bidx", "3"]],
     "the cloud-optimized visual file wins and draws its first three bands as RGB",
   );
   assert.deepEqual({ ...rgb, tiles: undefined }, {
@@ -235,7 +239,7 @@ try {
   });
   const one = await fromFile("one");
   assert.ok(one.available);
-  assert.deepEqual([one.range, one.colormap, new URL(one.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")], [[0.123, 9.88], "viridis", ["0.123,9.88"]]);
+  assert.deepEqual([one.range, one.colormap, new URL(one.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")], [[0.000123457, 0.000987654], "viridis", ["0.000123457,0.000987654"]]);
   const two = await fromFile("two");
   assert.ok(two.available);
   assert.deepEqual(new URL(two.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("bidx"), ["1"], "a two-band file draws its first band");
@@ -247,6 +251,19 @@ try {
     await fromFile("flat"),
     { available: false, reason: "The collection's file holds one value almost everywhere, so a colour map would show nothing." },
     "a one-band file with no spread is not drawn blank",
+  );
+  const height = await fromFile("height");
+  assert.ok(height.available);
+  assert.deepEqual(
+    [height.range, new URL(height.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")],
+    [[1521, 1524], ["1521,1524"]],
+    "a narrow band of large values keeps both ends apart",
+  );
+  const pressure = await fromFile("pressure");
+  assert.deepEqual(
+    pressure.available && new URL(pressure.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale"),
+    ["101200,101400", "0,255", "0,255"],
+    "a band of large values does not make an RGB file look flat",
   );
   const slashes = await fromFile("slashes");
   assert.ok(slashes.available);

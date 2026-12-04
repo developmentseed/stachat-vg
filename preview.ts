@@ -128,7 +128,7 @@ async function statistics(tiler: string, file: string) {
   return bands.length && bands.every((pair) => pair.every(Number.isFinite)) ? (bands as number[][]) : undefined;
 }
 
-const round = (n: number) => Number(n.toPrecision(3));
+const round = (n: number) => Number(n.toPrecision(6));
 const publicHttps = (address: string) => mayRequest("", address);
 
 async function fileTiles(item: unknown, base: string, tiler: string) {
