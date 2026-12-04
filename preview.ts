@@ -128,10 +128,6 @@ async function statistics(tiler: string, file: string) {
   return bands.length && bands.every((pair) => pair.every(Number.isFinite)) ? (bands as number[][]) : undefined;
 }
 
-const REPAIRED: [(href: string) => string, string][] = [
-  [singleSlashes, "The catalog's address for this file has a double slash, which its host refuses. The preview reads it with a single slash."],
-  [overHttps, "The catalog gives this file a bucket address. The preview reads it over the bucket's public web address."],
-];
 const round = (n: number) => Number(n.toPrecision(3));
 const publicHttps = (address: string) => mayRequest("", address);
 
@@ -144,9 +140,13 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
   if (!key) return "The collection's item has no GeoTIFF file, so the tiler has nothing to draw.";
   const given = URL.parse(str(field(asset, "href")), base)?.href;
   if (!given) return "The collection's item gives no readable address for its file.";
-  const tries = [{ file: given, note: null as string | null }, ...REPAIRED.map(([repair, note]) => ({ file: repair(given), note }))];
+  const tries: [string, string?][] = [
+    [given],
+    [singleSlashes(given), "The catalog's address for this file has a double slash, which its host refuses. The preview reads it with a single slash."],
+    [overHttps(given), "The catalog gives this file a bucket address. The preview reads it over the bucket's public web address."],
+  ];
   let readable = false;
-  for (const { file, note } of tries.filter((t, i) => i === 0 || t.file !== given)) {
+  for (const [file, note] of tries.filter(([f], i) => tries.findIndex(([g]) => g === f) === i)) {
     if (!(await publicHttps(file))) continue;
     readable = true;
     const bands = await statistics(tiler, file);
@@ -197,6 +197,7 @@ export async function previewFor(
   const onOrBefore = span && datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
   const before = onOrBefore ? await firstItem(record, href, get, onOrBefore) : undefined;
   const item = before ? before : await firstItem(record, href, get, {});
+  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...onOrBefore }) : undefined;
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
@@ -207,11 +208,10 @@ export async function previewFor(
       : datetime;
   const collectionBox = corners(list(field(field(record.extent, "spatial"), "bbox"))[0]);
   const itemBox = corners(field(item, "bbox"));
-  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...onOrBefore }) : undefined;
-  const areaNote = inArea === null ? [NO_DATA_THERE] : [];
+  const searchable = !!linkTo(record, "items", href);
+  const areaNote =
+    inArea === null ? [NO_DATA_THERE] : bbox && !searchable ? ["This catalog cannot be searched by area, so the file shown may lie elsewhere."] : [];
   if (fromFile) {
-    if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
-    if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
     const fileItem = inArea || item;
     if (!isRecord(fileItem)) return { available: false, reason: "The collection links no item this server can read, so there is no file to draw." };
     const fileBox = corners(field(fileItem, "bbox"));
@@ -219,7 +219,7 @@ export async function previewFor(
     if (fileBox && (fileBox[1] > 85.05 || fileBox[3] < -85.05)) {
       return {
         available: false,
-        reason: `The file found lies near a pole, outside what the map shows.${bbox ? "" : " Give an area to draw a file there."}`,
+        reason: `The file found lies near a pole, outside what the map shows.${bbox || !searchable ? "" : " Give an area to draw a file there."}`,
       };
     }
     const file = await fileTiles(fileItem, linkTo(fileItem, "self", href) ?? href, tiler);

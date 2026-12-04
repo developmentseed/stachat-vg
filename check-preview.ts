@@ -251,6 +251,8 @@ try {
   assert.equal(statisticsAsked().length, before, "the tiler is never given those addresses");
   const fromStatic = await fromFile("static");
   assert.equal(fromStatic.available && fromStatic.datetime, "2019-01-01", "a static catalog's first item link is read");
+  const staticArea = await previewFor(base, `${base}/c/static`, "static", undefined, [0, 0, 1, 1], { tiler: `${base}/tiler`, fromFile: true });
+  assert.match(String(staticArea.available && staticArea.notes.at(-1)), /cannot be searched by area/, "an area in a static catalog is said to be ignored");
   assert.deepEqual(
     await fromFile("polar"),
     { available: false, reason: "The file found lies near a pole, outside what the map shows. Give an area to draw a file there." },
