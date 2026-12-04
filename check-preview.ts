@@ -87,6 +87,9 @@ const files: Record<string, Record<string, unknown>> = {
     rgb: { ...tiff(`${web}/rgb.tif`, "; profile=cloud-optimized"), title: "True colour", roles: ["visual"] },
   },
   one: { data: tiff(`${web}/one.tif`) },
+  two: { data: tiff(`${web}/two.tif`) },
+  bright: { data: tiff(`${web}/bright.tif`) },
+  flat: { data: tiff(`${web}/flat.tif`) },
   slashes: { data: tiff(`${web}//a//b.tif`) },
   huge: { data: tiff(`${web}/huge.tif`) },
   odd: { data: tiff(`${web}/odd.tif`) },
@@ -101,6 +104,9 @@ const band = (low: unknown, high: unknown) => ({ percentile_2: low, percentile_9
 const statistics: Record<string, unknown> = {
   [`${web}/rgb.tif`]: { b1: band(1, 2.34567), b2: band(3, 4), b3: band(5, 6), b4: band(7, 8) },
   [`${web}/one.tif`]: { b1: band(0.123456, 9.87654) },
+  [`${web}/two.tif`]: { b1: band(0, 1), b2: band(2, 3) },
+  [`${web}/bright.tif`]: { b1: band(255, 255), b2: band(0, 255), b3: band(0, 255) },
+  [`${web}/flat.tif`]: { b1: band(7, 7.0001) },
   [`${web}/a/b.tif`]: { b1: band(0, 1) },
   [`${web}/huge.tif`]: { b1: band(0, 1), padding: huge.repeat(2) },
   [`${web}/odd.tif`]: { b1: band("1", null) },
@@ -230,6 +236,18 @@ try {
   const one = await fromFile("one");
   assert.ok(one.available);
   assert.deepEqual([one.range, one.colormap, new URL(one.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale")], [[0.123, 9.88], "viridis", ["0.123,9.88"]]);
+  const two = await fromFile("two");
+  assert.ok(two.available);
+  assert.deepEqual(new URL(two.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("bidx"), ["1"], "a two-band file draws its first band");
+  const bright = await fromFile("bright");
+  assert.ok(bright.available);
+  assert.deepEqual(new URL(bright.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.getAll("rescale"), [], "an RGB band with no spread draws the stored colours");
+  assert.match(bright.notes[0], /in the colours stored in it/);
+  assert.deepEqual(
+    await fromFile("flat"),
+    { available: false, reason: "The collection's file holds one value almost everywhere, so a colour map would show nothing." },
+    "a one-band file with no spread is not drawn blank",
+  );
   const slashes = await fromFile("slashes");
   assert.ok(slashes.available);
   assert.match(slashes.notes.at(-1) ?? "", /double slash/, "a repaired address says so");

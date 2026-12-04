@@ -152,17 +152,20 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
     const bands = await statistics(tiler, file);
     if (!bands) continue;
     const rgb = bands.length >= 3;
+    const drawn = bands.slice(0, rgb ? 3 : 1).map((pair) => pair.map(round));
+    const flat = drawn.some(([low, high]) => low === high);
+    if (flat && !rgb) return "The collection's file holds one value almost everywhere, so a colour map would show nothing.";
     const params = new URLSearchParams({ url: file });
-    for (const [low, high] of bands.slice(0, rgb ? 3 : 1)) params.append("rescale", `${round(low)},${round(high)}`);
-    if (rgb) for (const b of ["1", "2", "3"]) params.append("bidx", b);
-    else params.set("colormap_name", "viridis");
+    if (!flat) for (const [low, high] of drawn) params.append("rescale", `${low},${high}`);
+    for (const b of rgb ? ["1", "2", "3"] : ["1"]) params.append("bidx", b);
+    if (!rgb) params.set("colormap_name", "viridis");
     const name = plain(field(asset, "title"), 80) || plain(key, 80);
     return {
       tiles: `${tiler}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
-      range: rgb ? null : bands[0].map(round),
+      range: rgb ? null : drawn[0],
       colormap: rgb ? null : "viridis",
       notes: [
-        `Shows one file of this collection (${name}, item ${plain(field(item, "id"), 100) || "unnamed"}) through the shared tiler, coloured from its 2nd to 98th percentile. It is not the whole collection.`,
+        `Shows one file of this collection (${name}, item ${plain(field(item, "id"), 100) || "unnamed"}) through the shared tiler, ${flat ? "in the colours stored in it" : "coloured from its 2nd to 98th percentile"}. It is not the whole collection.`,
         ...(note ? [note] : []),
       ],
     };
