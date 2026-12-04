@@ -10,15 +10,16 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("./catalogs.ts");
-const { lineOf, overviewOf, SLOW_DOWN, summaryOf } = await import("./summaries.ts");
+const { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } = await import("./summaries.ts");
 const { createServer } = await import("./server.ts");
+const detail = toDetail({}, "");
 
 assert.equal(
-  lineOf({ id: "fires", title: "Fires", bbox: [-180, -90, 180, 90], start: "2020-01-01", end: null, text: "", href: "" }),
+  lineOf({ id: "fires", title: "Fires", bbox: [-180, -90, 180, 90], start: "2020-01-01", end: null, text: "", href: "", detail }),
   "fires: Fires. 2020-01-01 to now. Global.",
 );
 assert.equal(
-  lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, text: "", href: "" }),
+  lineOf({ id: "lake", title: "Lake", bbox: [-1.234, 2, 3, 4], start: null, end: null, text: "", href: "", detail }),
   "lake: Lake. No dates. Area [-1.2, 2, 3, 4].",
 );
 
@@ -30,6 +31,7 @@ const many = Array.from({ length: 500 }, (_, i) => ({
   end: null,
   text: "",
   href: "",
+  detail,
 }));
 assert.ok(overviewOf(many).length < 1500, "the overview of a large catalog stays short");
 assert.equal(
