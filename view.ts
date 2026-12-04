@@ -40,6 +40,22 @@ const Detail = z.object({
   description: z.string(),
   links: z.array(z.object({ label: z.string(), href: z.string() })),
 });
+const Preview = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    tiles: z.string(),
+    datetime: z.string(),
+    dates: z.array(z.string()),
+    span: z.array(z.string()).nullable(),
+    bounds: z.array(z.number()).nullable(),
+    dashed: z.boolean(),
+    range: z.array(z.number()).nullable(),
+    colormap: z.string().nullable(),
+    notes: z.array(z.string()),
+  }),
+  z.object({ available: z.literal(false), reason: z.string() }),
+]);
+const TILER = "https://openveda.cloud/api/raster/";
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 const node = (tag: string, text: string, className = "") => {
@@ -68,19 +84,20 @@ const errorText = (result: CallToolResult | null, fallback: string) => {
 };
 
 const map = L.map("map").setView([20, 0], 1);
+const WORLD = L.latLngBounds([-90, -180], [90, 180]);
 // Without bounds Leaflet asks for tiles past the antimeridian, which Esri draws as "Map data not yet available".
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
   attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
   maxZoom: 16,
   noWrap: true,
-  bounds: [
-    [-90, -180],
-    [90, 180],
-  ],
+  bounds: WORLD,
 }).addTo(map);
 new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
 const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { color: "#d1242f", weight: 3, fill: false, interactive: false });
 
+let tiles: L.TileLayer | undefined;
+let previews = 0;
+let wanted: { datetime?: string; bbox?: number[] } = {};
 let session = "";
 let view: Listing | undefined;
 let pickedId = "";
@@ -96,11 +113,11 @@ function boundsOf(bbox: number[] | null | undefined) {
   return L.latLngBounds([s, w], [n, e]);
 }
 
-function showOutline(bbox: number[] | null) {
+function showOutline(bbox: number[] | null, dashed = false, zoom = true) {
   const bounds = boundsOf(bbox);
   if (!bounds) return void outline.remove();
-  outline.setBounds(bounds).addTo(map);
-  fit(bounds);
+  outline.setBounds(bounds).setStyle({ dashArray: dashed ? "8 6" : "" }).addTo(map);
+  if (zoom) fit(bounds);
 }
 
 const fit = (bounds: L.LatLngBounds) => map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
@@ -137,6 +154,61 @@ function showDetail(c: Collection, result: CallToolResult | null) {
   );
 }
 
+function clearPreview() {
+  previews++;
+  tiles?.remove();
+  tiles = undefined;
+  el("preview").replaceChildren();
+}
+
+const num = (n: number) => (Math.abs(n) >= 1e5 ? n.toExponential(1) : String(n));
+
+async function preview(c: Collection) {
+  const refocus = el("preview").contains(document.activeElement);
+  clearPreview();
+  const asked = previews;
+  el("preview").replaceChildren(node("p", "Loading the map…", "hint"));
+  const result = await app.callServerTool({ name: "preview_collection", arguments: { session, id: c.id, ...wanted } }).catch(() => null);
+  if (asked !== previews) return;
+  const p = Preview.safeParse(result?.structuredContent).data;
+  if (!p?.available || !p.tiles.startsWith(TILER)) {
+    const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? errorText(result, "Could not load the map."));
+    return void el("preview").replaceChildren(node("p", why, "hint"));
+  }
+  const bounds = boundsOf(p.bounds);
+  tiles = L.tileLayer(p.tiles, { bounds: bounds ?? WORLD, noWrap: true, maxZoom: 16, opacity: 0.85 }).addTo(map);
+  if (bounds) showOutline(p.bounds, p.dashed, p.dashed && !wanted.bbox);
+  const day = document.createElement("input");
+  day.type = "date";
+  day.value = p.datetime;
+  const [first, last] = p.span ?? [p.dates[0], p.dates.at(-1)];
+  day.min = first ?? "";
+  day.max = last ?? "";
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  // Chromium fires change on every keystroke that leaves a valid date, so a typed year would redraw once per digit.
+  day.addEventListener("change", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!day.isConnected || !day.value) return;
+      wanted.datetime = day.value;
+      void preview(c);
+    }, 600);
+  });
+  const label = node("label", "Day ", "day");
+  label.append(day);
+  const parts: HTMLElement[] = [label];
+  if (p.colormap && p.range) {
+    const scale = document.createElement("img");
+    scale.src = `${TILER}colorMaps/${encodeURIComponent(p.colormap)}?format=png&width=160&height=8`;
+    scale.alt = `Colour scale ${p.colormap}`;
+    const legend = node("p", "", "legend");
+    legend.append(num(p.range[0]), scale, num(p.range[1]));
+    parts.push(legend);
+  }
+  el("preview").replaceChildren(...parts, ...p.notes.map((n) => node("p", n, "hint")));
+  if (refocus) day.focus();
+}
+
 async function pick(c: Collection, byChat = false) {
   if (!view) return;
   const { catalog } = view;
@@ -151,6 +223,7 @@ async function pick(c: Collection, byChat = false) {
     .callServerTool({ name: "describe_collection", arguments: { session, id: c.id } })
     .catch(() => null)
     .then((result) => pickedId === c.id && showDetail(c, result));
+  void preview(c);
   if (byChat) return;
   el("detail").focus();
   el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
@@ -164,6 +237,7 @@ async function pick(c: Collection, byChat = false) {
 }
 
 el("back").addEventListener("click", () => {
+  clearPreview();
   el("detail").hidden = true;
   el("list").hidden = false;
   rows.get(pickedId)?.focus();
@@ -184,6 +258,8 @@ function showList(listing: Listing) {
   view = listing;
   rows.clear();
   pickedId = "";
+  wanted = {};
+  clearPreview();
   outline.remove();
   el("detail").hidden = true;
   el("list").hidden = false;
@@ -208,8 +284,12 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
     shown = listing;
     showList(shown);
   }
+  if (datetime) wanted.datetime = datetime;
+  if (bbox) wanted.bbox = bbox;
   const c = shown.collections.find((x) => x.id === collection);
+  const open = el("detail").hidden ? undefined : shown.collections.find((x) => x.id === pickedId);
   if (c && chose) void pick(c, true);
+  else if (open && (datetime || bbox)) void preview(open);
   const bounds = boundsOf(bbox);
   if (bounds) fit(bounds);
   const changes = [
