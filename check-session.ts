@@ -20,6 +20,9 @@ const collection = (id: string) => ({ type: "Collection", id, title: id.toUpperC
 const routes: Record<string, unknown> = {
   "/catalog.json": { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }] },
   "/burn/collection.json": collection("burn"),
+  "/other.json": { type: "Catalog", links: [{ rel: "child", href: "a/collection.json" }, { rel: "child", href: "b/collection.json" }] },
+  "/a/collection.json": collection("a"),
+  "/b/collection.json": collection("b"),
 };
 const busy = new Set<string>();
 let requests = 0;
@@ -94,11 +97,13 @@ try {
   );
 
   assert.match(text(await call("get_selection", { session })), /Nothing selected yet/);
-  await call("report_selection", { session, text: "picked burn" });
-  assert.equal(text(await call("get_selection", { session })), "picked burn");
-  assert.equal((await call("report_selection", { session, text: "x".repeat(1001) })).isError, true, "a selection is capped");
-  const quick = await Promise.all(["a", "b", "c"].map((pick) => call("report_selection", { session, text: pick })));
+  await call("report_selection", { session, collection: "burn" });
+  assert.equal(text(await call("get_selection", { session })), "In Local test, the user picked burn: BURN. No dates. Area unknown.");
+  assert.match(text(await call("report_selection", { session, collection: "../catalog.json" })), /has no collection/, "the view picks only collections of the session's catalog");
+  const quick = await Promise.all([0, 1, 2].map(() => call("report_selection", { session, collection: "burn" })));
   assert.ok(quick.every((r) => !r.isError), "quick picks in one process all save");
+  await call("report_selection", { session });
+  assert.match(text(await call("get_selection", { session })), /Nothing selected yet/, "going back to the list clears the pick");
 
   assert.match(text(await call("search_collections", { query: "burn", session })), /^In Local test:/, "searches the session's catalog");
   assert.match(text(await call("search_collections", { query: "burn", session: guess() })), /Copy it exactly from the open_view result/);
@@ -169,6 +174,18 @@ try {
   assert.notEqual(other.session, session);
   assert.match(text(await call("get_selection", { session: other.session })), /Nothing selected yet/, "sessions kept apart");
 
+  const picks = (await call("open_view", { catalog: "other" })).structuredContent as { session: string; events: string };
+  const picksView = await listen(picks.events);
+  await call("update_view", { session: picks.session, collection: "a" });
+  await picksView.next();
+  await call("report_selection", { session: picks.session, collection: "b" });
+  assert.match(text(await call("update_view", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
+  assert.deepEqual(JSON.parse((await picksView.next()).slice(6)), { catalog: otherCatalog, collection: "b", datetime: "2020-03-01" }, "and the view is not told to pick again");
+  assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { collection?: string }).collection, "b", "a reopened view comes back on the user's pick");
+  await call("report_selection", { session: picks.session });
+  assert.match(text(await call("update_view", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
+  picksView.close();
+
   await fs.rm(cacheFile);
   routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
   busy.add("/rain/collection.json");
@@ -188,4 +205,4 @@ try {
   await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, selection stored and read, session's catalog searched, collection card described, update_view sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored as the session's collection and read, session's catalog searched, collection card described, update_view sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
