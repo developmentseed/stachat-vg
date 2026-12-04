@@ -55,7 +55,7 @@ const Preview = z.discriminatedUnion("available", [
   }),
   z.object({ available: z.literal(false), reason: z.string() }),
 ]);
-const TILERS = ["https://openveda.cloud/api/raster/"];
+const TILER = "https://openveda.cloud/api/raster/";
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 const node = (tag: string, text: string, className = "") => {
@@ -164,14 +164,14 @@ function clearPreview() {
 const num = (n: number) => (Math.abs(n) >= 1e5 ? n.toExponential(1) : String(n));
 
 async function preview(c: Collection) {
+  const refocus = el("preview").contains(document.activeElement);
   clearPreview();
   const asked = previews;
   el("preview").replaceChildren(node("p", "Loading the map…", "hint"));
   const result = await app.callServerTool({ name: "preview_collection", arguments: { session, id: c.id, ...wanted } }).catch(() => null);
   if (asked !== previews) return;
   const p = Preview.safeParse(result?.structuredContent).data;
-  const tiler = p?.available ? TILERS.find((t) => p.tiles.startsWith(t)) : undefined;
-  if (!p?.available || !tiler) {
+  if (!p?.available || !p.tiles.startsWith(TILER)) {
     const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? errorText(result, "Could not load the map."));
     return void el("preview").replaceChildren(node("p", why, "hint"));
   }
@@ -191,14 +191,17 @@ async function preview(c: Collection) {
   });
   const label = node("label", "Day ", "day");
   label.append(day);
-  const legend = node("p", "", "legend");
+  const parts: HTMLElement[] = [label];
   if (p.colormap && p.range) {
     const scale = document.createElement("img");
-    scale.src = `${tiler}colorMaps/${encodeURIComponent(p.colormap)}?format=png&width=160&height=8`;
+    scale.src = `${TILER}colorMaps/${encodeURIComponent(p.colormap)}?format=png&width=160&height=8`;
     scale.alt = `Colour scale ${p.colormap}`;
+    const legend = node("p", "", "legend");
     legend.append(num(p.range[0]), scale, num(p.range[1]));
+    parts.push(legend);
   }
-  el("preview").replaceChildren(label, ...(legend.childElementCount ? [legend] : []), ...p.notes.map((n) => node("p", n, "hint")));
+  el("preview").replaceChildren(...parts, ...p.notes.map((n) => node("p", n, "hint")));
+  if (refocus) day.focus();
 }
 
 async function pick(c: Collection, byChat = false) {
