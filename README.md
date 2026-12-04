@@ -4,6 +4,8 @@ An MCP App that puts STAC catalogs on a map inside a chat. Ask for a dataset, a 
 
 Work in progress. The code is being added through pull requests.
 
+Released under the [MIT license](LICENSE).
+
 ## Connect a chat
 
 Steps for the chat apps this was tried with. These screens move often, so each one says when it was last checked.
