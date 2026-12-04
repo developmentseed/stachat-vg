@@ -219,7 +219,6 @@ async function preview(c: Collection) {
 
 async function pick(c: Collection, byChat = false) {
   if (!view) return;
-  const { catalog } = view;
   pickedId = c.id;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
   showOutline(c.bbox);
@@ -235,8 +234,7 @@ async function pick(c: Collection, byChat = false) {
   if (byChat) return;
   el("detail").focus();
   el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
-  const text = `In ${catalog.title.slice(0, 120)}, the user picked "${c.title.slice(0, 200)}" (collection id ${c.id.slice(0, 120)}), ${dates(c)}.`;
-  const saved = await (reportsInOrder = reportsInOrder.then(() => app.callServerTool({ name: "report_selection", arguments: { session, text } }).catch(() => null)));
+  const saved = await report(c.id);
   if (pickedId !== c.id) return;
   el("picked").textContent =
     saved && !saved.isError
@@ -244,11 +242,19 @@ async function pick(c: Collection, byChat = false) {
       : `Picked ${c.title}, but the chat cannot see it. ${errorText(saved, "Saving failed.")}`;
 }
 
+const report = (collection?: string) =>
+  (reportsInOrder = reportsInOrder.then(() =>
+    app.callServerTool({ name: "report_selection", arguments: { session, ...(collection && { collection }) } }).catch(() => null),
+  ));
+
 el("back").addEventListener("click", () => {
   clearPreview();
   el("detail").hidden = true;
   el("list").hidden = false;
   rows.get(pickedId)?.focus();
+  pickedId = "";
+  el("picked").textContent = pickHint;
+  void report();
 });
 
 function row(c: Collection) {

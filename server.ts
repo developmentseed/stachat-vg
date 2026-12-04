@@ -191,13 +191,24 @@ export function createServer(eventsOrigin: string): McpServer {
     "report_selection",
     {
       title: "Report a selection",
-      description: "Store what the user picked in the view. Called by the view.",
-      inputSchema: { session: SESSION, text: z.string().max(1000) },
+      description: "Make the collection the user picked in the view the session's collection, or clear it when they go back to the list. Called by the view.",
+      inputSchema: { session: SESSION, collection: z.string().max(200).optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ session, text }): Promise<CallToolResult> => {
-      if (!(await readSession(session))) return fail(NO_SESSION);
-      await saveSelection(session, text);
+    async ({ session, collection }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail(NO_SESSION);
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail(catalog);
+      let picked;
+      if (collection !== undefined) {
+        const read = await summaryOf(catalog);
+        if (typeof read === "string") return fail(read);
+        picked = read.collections.find((c) => c.id === collection);
+        if (!picked) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      }
+      await saveSession(session, { catalog: catalog.url, collection });
+      await saveSelection(session, picked ? `In ${catalog.title}, the user picked ${lineOf(picked)}` : "");
       return reply("report_selection", "saved");
     },
   );
