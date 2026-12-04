@@ -197,7 +197,7 @@ export async function previewFor(
   const onOrBefore = span && datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
   const before = onOrBefore ? await firstItem(record, href, get, onOrBefore) : undefined;
   const item = before ? before : await firstItem(record, href, get, {});
-  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...onOrBefore }) : undefined;
+  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...(before ? onOrBefore : null) }) : undefined;
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };

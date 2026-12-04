@@ -120,7 +120,7 @@ const catalog = http.createServer((req, res) => {
   const fileId = url.pathname.match(/^\/c\/(\w+)\/items$/)?.[1] ?? "";
   const items =
     url.pathname === "/c/no2/items"
-      ? url.searchParams.get("bbox") === "0,0,1,1" ? [] : [september]
+      ? url.searchParams.get("bbox") === "0,0,1,1" || url.searchParams.get("datetime")?.startsWith("../2000") ? [] : [september]
       : url.pathname === "/c/rounded/items"
         ? [{ ...september, bbox: [-97.009, 27.99, -93.99, 31.017] }]
         : files[fileId]
@@ -174,6 +174,9 @@ try {
     ["/c/no2", "/c/no2/items?limit=1&datetime=..%2F2030-01-15T23%3A59%3A59Z", "/c/no2/items?limit=1&bbox=0%2C0%2C1%2C1&datetime=..%2F2030-01-15T23%3A59%3A59Z"],
     "one request for the record, one for the day and one for the area on or before that day",
   );
+  const early = await preview("no2", "2000-01-15", [5, 5, 6, 6]);
+  assert.ok(early.available);
+  assert.ok(!early.notes.includes(drawn.notes[2]), "a day before the first item does not limit the area read");
 
   const listedDrawn = await preview("listed", "2007-06-01");
   assert.ok(listedDrawn.available);
