@@ -62,7 +62,7 @@ export function createServer(eventsOrigin: string): McpServer {
         "Without a query, says what a catalog holds: how many datasets, time span, global or regional, frequent title words. Use it to summarize a catalog. With one or two short keywords (e.g. 'no2', 'fire'), finds datasets, best match first, with ids, date ranges and areas. Works on the catalog the chat's view is on, or a saved catalog, NASA VEDA when none is named. Shows nothing to the user.",
       inputSchema: {
         query: z.string().max(200).optional().describe("One or two keywords. Leave out for an overview of the catalog"),
-        session: SESSION.optional().describe("Session id from open_view, to search the catalog its view is on. Leave out before a view is open"),
+        session: SESSION.optional().describe("Session id from open_view, copied exactly, to search the catalog its view is on. Leave out before a view is open"),
         catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA or when passing a session"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
