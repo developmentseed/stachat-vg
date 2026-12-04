@@ -5,6 +5,9 @@ import type { Express, Request, Response } from "express";
 import { readSession, sessionExpired } from "./sessions.ts";
 
 const MAX_EVENT_BYTES = 64_000;
+const STREAMS_PER_SESSION = 10;
+// A browser's EventSource reconnects after the server ends a stream, waiting as long as the last retry field says: https://html.spec.whatwg.org/multipage/server-sent-events.html#processing-model
+const RECONNECT_IN_A_DAY = `retry: ${24 * 3_600_000}\n\n`;
 // A view runs in a sandboxed frame on another origin, and Chrome asks a local server before a page reaches it: https://wicg.github.io/private-network-access/
 const CROSS_ORIGIN = { "access-control-allow-origin": "*", "access-control-allow-private-network": "true" };
 
@@ -22,13 +25,18 @@ setInterval(async () => {
   }
 }, 30_000).unref();
 
-async function subscribe(req: Request, res: Response) {
+async function subscribe(req: Request, res: Response, maxStreams: number) {
   const { session } = req.query;
   if (typeof session !== "string" || !(await readSession(session))) return void res.status(404).end();
   if (res.closed) return;
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...CROSS_ORIGIN });
   res.write(": open\n\n");
   const set = streams.get(session) ?? new Set();
+  for (const oldest of set) {
+    if (set.size < maxStreams) break;
+    set.delete(oldest);
+    oldest.end(RECONNECT_IN_A_DAY);
+  }
   streams.set(session, set.add(res));
   res.on("close", () => {
     set.delete(res);
@@ -57,9 +65,9 @@ async function receive(req: Request, res: Response) {
   }
 }
 
-export function serveEvents(app: Express) {
+export function serveEvents(app: Express, maxStreams = STREAMS_PER_SESSION) {
   app.options("/events", (_req, res) => void res.set(CROSS_ORIGIN).status(204).end());
-  app.get("/events", subscribe);
+  app.get("/events", (req, res) => subscribe(req, res, maxStreams));
 }
 
 function hold(): Promise<void> {
