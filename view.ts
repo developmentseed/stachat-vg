@@ -184,10 +184,15 @@ async function preview(c: Collection) {
   const [first, last] = p.span ?? [p.dates[0], p.dates.at(-1)];
   day.min = first ?? "";
   day.max = last ?? "";
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  // Chromium fires change on every keystroke that leaves a valid date, so a typed year would redraw once per digit.
   day.addEventListener("change", () => {
-    if (!day.value) return;
-    wanted.datetime = day.value;
-    void preview(c);
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!day.isConnected || !day.value) return;
+      wanted.datetime = day.value;
+      void preview(c);
+    }, 600);
   });
   const label = node("label", "Day ", "day");
   label.append(day);
