@@ -284,7 +284,7 @@ export function createServer(eventsOrigin: string): McpServer {
           uri: VIEW_URI,
           mimeType: RESOURCE_MIME_TYPE,
           text: html,
-          _meta: { ui: { csp: { connectDomains: [eventsOrigin], resourceDomains: ["https://server.arcgisonline.com"] } } },
+          _meta: { ui: { csp: { connectDomains: [eventsOrigin], resourceDomains: ["https://server.arcgisonline.com", "https://openveda.cloud"] } } },
         },
       ],
     };

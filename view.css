@@ -102,8 +102,19 @@ button:focus-visible,
   font-size: 13px;
 }
 
-#card p {
+#card p,
+#preview p {
   margin: 6px 0;
+}
+
+.day input {
+  font: inherit;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 #card dl {
