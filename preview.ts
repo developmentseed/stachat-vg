@@ -282,7 +282,7 @@ export function previewFor(...args: Parameters<typeof readPreview>): Promise<Pre
   previews.set(key, { until: Infinity, reply });
   reply.then(
     (done) => previews.get(key)?.reply === reply && previews.set(key, { until: Date.now() + (done.available ? PREVIEW_TTL_MS : BUSY_MS), reply }),
-    () => previews.delete(key),
+    () => previews.get(key)?.reply === reply && previews.delete(key),
   );
   return reply;
 }
