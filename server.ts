@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { RESOURCE_MIME_TYPE, registerAppResource, registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -27,7 +27,7 @@ If a tool says the session is unknown or expired, do what its reply says.
 Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
 
 const VIEW_URI = "ui://stachat/view.html";
-const VIEW_FILE = path.join(import.meta.dirname, "dist", "view.html");
+const VIEW_FILE = fileURLToPath(new URL("dist/view.html", import.meta.url));
 
 const SESSION = z.string().max(100).describe("Session id from the open_view result, 20 characters, copied exactly");
 // Not z.tuple: its JSON Schema has `prefixItems` and no `items`, which the Claude API rejects.
