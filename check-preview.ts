@@ -297,8 +297,35 @@ try {
     "a file past the map's latitudes is not drawn",
   );
   assert.deepEqual(await fromFile("pictures"), { available: false, reason: "The collection's item has no GeoTIFF file, so the tiler has nothing to draw." });
+
+  const area = () => preview("no2", "2021-01-15", [1, 2, 3, 4]);
+  const start = asked.length;
+  const [first, together] = await Promise.all([area(), area()]);
+  assert.equal(asked.length - start, 3, "calls that arrive together share one read of the record, the day and the area");
+  assert.deepEqual(together, first);
+  assert.deepEqual(await area(), first);
+  assert.deepEqual([await fromFile("one"), await preview("busy")], [one, { available: false, reason: SLOW_DOWN }]);
+  assert.equal(asked.length - start, 3, "repeated previews ask neither the catalog nor the tiler, and a busy answer is held too");
+  await preview("no2", "2021-01-16", [1, 2, 3, 4]);
+  await preview("no2", "2021-01-15", [1, 2, 3, 5]);
+  assert.equal(asked.length - start, 9, "another day or area is read");
+
+  const realNow = Date.now;
+  routes["/c/no2"] = { ...periodic("no2"), renders: { dashboard: { ...render, colormap_name: "viridis" } } };
+  try {
+    Date.now = () => realNow() + 6 * 60_000;
+    assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
+    assert.ok(asked.length - start > 9, "a busy answer is asked again after a while");
+    const kept = await area();
+    assert.equal(kept.available && kept.colormap, "rdbu_r", "a preview is kept longer");
+    Date.now = () => realNow() + 61 * 60_000;
+    const changed = await area();
+    assert.equal(changed.available && changed.colormap, "viridis", "a change in the catalog shows within the hour");
+  } finally {
+    Date.now = realNow;
+  }
 } finally {
   catalog.close();
 }
 
-console.log("ok: bbox test, address fixes, day snapping and its note, previews from a local catalog");
+console.log("ok: bbox test, address fixes, day snapping and its note, previews from a local catalog, kept previews");

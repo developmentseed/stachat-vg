@@ -187,7 +187,7 @@ async function readSummary(catalog: Catalog, timeoutMs?: number): Promise<Summar
   return withNotes(entry, "", false);
 }
 
-const BUSY_MS = 5 * 60 * 1000;
+export const BUSY_MS = 5 * 60 * 1000;
 const reads = new Map<string, { at: number; reply: Promise<Summary> }>();
 
 export async function summaryOf(catalog: Catalog, timeoutMs?: number, busyMs = BUSY_MS): Promise<Summary> {

@@ -1,6 +1,6 @@
 import { request } from "./request.ts";
 import { getJson, isRecord, linkTo, mayRequest } from "./stac.ts";
-import { corners, day, field, list, NOT_ALLOWED, plain, SLOW_DOWN, str } from "./summaries.ts";
+import { BUSY_MS, corners, day, field, list, NOT_ALLOWED, plain, SLOW_DOWN, str } from "./summaries.ts";
 
 const VEDA_TILER = "https://openveda.cloud/api/raster";
 const RENDER_KEYS = new Set(["assets", "expression", "rescale", "colormap_name", "colormap", "bidx", "nodata", "resampling", "color_formula"]);
@@ -175,7 +175,7 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
     : `The collection's file is at an address ${NOT_ALLOWED}, so the shared tiler is not given it.`;
 }
 
-export async function previewFor(
+async function readPreview(
   catalog: string,
   href: string,
   id: string,
@@ -266,4 +266,23 @@ export async function previewFor(
     colormap: /^[\w-]{1,40}$/.test(colormap) ? colormap : null,
     notes,
   };
+}
+
+const PREVIEW_TTL_MS = 60 * 60 * 1000;
+const MAX_PREVIEWS = 500;
+const previews = new Map<string, { until: number; reply: Promise<Preview> }>();
+
+export function previewFor(...args: Parameters<typeof readPreview>): Promise<Preview> {
+  const key = JSON.stringify(args);
+  const held = previews.get(key);
+  if (held && Date.now() < held.until) return held.reply;
+  previews.delete(key);
+  if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value ?? "");
+  const reply = readPreview(...args);
+  previews.set(key, { until: Infinity, reply });
+  reply.then(
+    (done) => previews.get(key)?.reply === reply && previews.set(key, { until: Date.now() + (done.available ? PREVIEW_TTL_MS : BUSY_MS), reply }),
+    () => previews.delete(key),
+  );
+  return reply;
 }
