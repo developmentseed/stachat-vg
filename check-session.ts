@@ -108,10 +108,6 @@ try {
   await fs.writeFile(cacheFile, JSON.stringify(elsewhere));
   assert.match(text(await call("describe_collection", { session, id: "burn" })), /keeps this collection at an address this server does not request \(not https, or on a private network\)/, "a stored address that is not allowed is not requested");
   await fs.rm(cacheFile);
-  routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
-  busy.add("/rain/collection.json");
-  assert.equal(text(await call("describe_collection", { session, id: "rain" })), SLOW_DOWN, "a collection missing from a partly refused read says busy");
-  busy.clear();
 
   const preview = await call("preview_collection", { session, id: "burn" });
   assert.equal(text(preview), "Only collections of NASA VEDA can be drawn so far.");
@@ -150,6 +146,12 @@ try {
   const other = await open();
   assert.notEqual(other.session, session);
   assert.match(text(await call("get_selection", { session: other.session })), /Nothing selected yet/, "sessions kept apart");
+
+  await fs.rm(cacheFile);
+  routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
+  busy.add("/rain/collection.json");
+  assert.equal(text(await call("describe_collection", { session, id: "rain" })), SLOW_DOWN, "a collection missing from a partly refused read says busy");
+  busy.clear();
 
   const dayAgo = new Date(Date.now() - 25 * 3_600_000);
   await fs.utimes(sessionFile(session), dayAgo, dayAgo);
