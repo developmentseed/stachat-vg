@@ -22,15 +22,15 @@ import { lineOf, NOT_ALLOWED, overviewOf, SLOW_DOWN, summaryOf, toDetail } from 
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To say what a catalog holds, call search_collections without a query.
-open_view opens the view on one catalog and returns a session id. Pass it as session to every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
+open_view opens the view on one catalog and returns a session id. Copy it exactly as session into every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
 After that, change what the view shows only with update_view, never with a second open_view: another collection, day, area or saved catalog.
-If a tool says the session is unknown or expired, call open_view again.
+If a tool says the session is unknown or expired, do what its reply says.
 Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
 
 const VIEW_URI = "ui://stachat/view.html";
 const VIEW_FILE = path.join(import.meta.dirname, "dist", "view.html");
 
-const SESSION = z.string().max(100).describe("Session id from the open_view result");
+const SESSION = z.string().max(100).describe("Session id from the open_view result, 20 characters, copied exactly");
 // Not z.tuple: its JSON Schema has `prefixItems` and no `items`, which the Claude API rejects.
 const BBOX = z
   .array(z.number().min(-180).max(180))
@@ -127,7 +127,7 @@ export function createServer(eventsOrigin: string): McpServer {
       return {
         ...reply(
           "open_view",
-          `Session ${session}. Pass it as session to every later tool call in this chat.${already ? " A view was already open in this chat, so call update_view next time." : ""} The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} ${overviewOf(read.collections)} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
+          `session: ${session}\nCopy this id exactly as session into every later tool call in this chat.\n${already ? "A view was already open in this chat, so call update_view next time. " : ""}The view lists the ${read.collections.length} collections of ${catalog.title}.${read.notes} ${overviewOf(read.collections)} The user can pick one in it. When they ask about the one they picked, call get_selection.`,
         ),
         structuredContent: { session, ...listing(catalog, read.collections), ...(collection && { collection }), events: `${eventsOrigin}/events?session=${session}` },
       };

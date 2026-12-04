@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -56,16 +57,24 @@ const open = async () => {
   return { opened, session: (opened.structuredContent as { session: string }).session };
 };
 const sessionFile = (session: string) => path.join(dataDir, `.session-${session}.json`);
+const guess = () => randomBytes(10).toString("hex");
 
 try {
-  for (const session of ["", "../.catalogs", crypto.randomUUID()]) {
+  for (const session of ["", "../.catalogs", guess()]) {
     const refused = await call("get_selection", { session });
     assert.equal(refused.isError, true, `refuses session "${session}"`);
-    assert.match(text(refused), /Call open_view again/);
+    assert.match(text(refused), /Copy it exactly from the open_view result/);
   }
 
   const { opened, session } = await open();
-  assert.match(text(opened), new RegExp(`^Session ${session}\\. .* 1 collections of Local test`));
+  assert.match(session, /^[0-9a-f]{20}$/, "a session id is 80 random bits in 20 hex characters");
+  assert.match(text(opened), new RegExp(`^session: ${session}\\nCopy this id exactly .*\\nThe view lists the 1 collections of Local test`), "the id stands on its own line");
+  const miscopied = `${session.slice(0, 14)}${guess().slice(0, 8)}`;
+  const refused = await call("get_selection", { session: miscopied });
+  assert.equal(refused.isError, true, "a right head with an invented, too long tail is refused");
+  assert.match(text(refused), /20 characters.*Copy it exactly from the open_view result in this chat and call this tool again/, "and told to copy the id again");
+  assert.equal((await fetch(`${eventsOrigin}/events?session=${miscopied}`)).status, 404, "the event stream wants the exact id");
+  assert.equal((await call("get_selection", { session: guess() })).isError, true, "a well-formed guess does not get in");
   assert.match(text(opened), /No dates\. 0 global, 0 regional, 1 with no area\. Most frequent words in titles: burn \(1\)\. The user/, "the reply carries the overview");
   assert.deepEqual(
     opened.structuredContent,
@@ -86,13 +95,13 @@ try {
   assert.ok(quick.every((r) => !r.isError), "quick picks in one process all save");
 
   assert.match(text(await call("search_collections", { query: "burn", session })), /^In Local test:/, "searches the session's catalog");
-  assert.match(text(await call("search_collections", { query: "burn", session: crypto.randomUUID() })), /Call open_view again/);
+  assert.match(text(await call("search_collections", { query: "burn", session: guess() })), /Copy it exactly from the open_view result/);
 
   const card = await call("describe_collection", { session, id: "burn" });
   assert.equal(card.isError, undefined);
   assert.equal((card.structuredContent as { description: string }).description, "burn data", "describes a collection of the session's catalog");
   assert.match(text(await call("describe_collection", { session, id: "../catalog.json" })), /has no collection/, "an unknown id is refused");
-  assert.match(text(await call("describe_collection", { session: crypto.randomUUID(), id: "burn" })), /Call open_view again/);
+  assert.match(text(await call("describe_collection", { session: guess(), id: "burn" })), /Copy it exactly from the open_view result/);
   routes["/burn/collection.json"] = collection("rain");
   assert.match(text(await call("describe_collection", { session, id: "burn" })), /did not return/, "a record with another id is refused");
   busy.add("/burn/collection.json");
@@ -118,7 +127,7 @@ try {
   assert.deepEqual(preview.structuredContent, { available: false, reason: text(preview) }, "a catalog with no known tiler is not drawn");
   assert.match(text(await call("preview_collection", { session, id: "nope" })), /has no collection/, "previews only collections of the session's catalog");
   assert.equal((await call("preview_collection", { session, id: "burn", datetime: "2020-03-01T00:00:00Z" })).isError, true, "a day is a plain date");
-  assert.match(text(await call("preview_collection", { session: crypto.randomUUID(), id: "burn" })), /Call open_view again/);
+  assert.match(text(await call("preview_collection", { session: guess(), id: "burn" })), /Copy it exactly from the open_view result/);
 
   const update = (args: Record<string, unknown>) => call("update_view", { session, ...args });
   assert.match(text(await update({})), /Give what changes/);
@@ -137,7 +146,7 @@ try {
   const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[] };
   assert.deepEqual(listed.catalog, local, "the view lists the session's catalog");
   assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
-  assert.match(text(await call("list_collections", { session: crypto.randomUUID() })), /Call open_view again/);
+  assert.match(text(await call("list_collections", { session: guess() })), /Copy it exactly from the open_view result/);
   await update({ catalog: "other" });
   assert.deepEqual(JSON.parse((await view.next()).slice(6)), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
@@ -153,7 +162,7 @@ try {
 
   const dayAgo = new Date(Date.now() - 25 * 3_600_000);
   await fs.utimes(sessionFile(session), dayAgo, dayAgo);
-  assert.match(text(await call("get_selection", { session })), /Call open_view again/, "an idle session expires");
+  assert.match(text(await call("get_selection", { session })), /Copy it exactly from the open_view result/, "an idle session expires");
   await open();
   await assert.rejects(fs.stat(sessionFile(session)), "the next open_view removes expired sessions");
   await assert.rejects(fs.stat(path.join(dataDir, `.selection-${session}.txt`)), "and their selection");
