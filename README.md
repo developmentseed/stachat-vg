@@ -25,7 +25,7 @@ These screens move often, so each step list says when it was last checked.
 
 Last checked 2026-12-03.
 
-The server runs at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
+Build and start the server as in [Run](#run), at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
 
 1. Open "Browse plugins" and pick "Add custom connector"
 2. Enter a name and the address `https://<host>/mcp`
