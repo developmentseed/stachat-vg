@@ -22,7 +22,9 @@ const routes: Record<string, unknown> = {
   "/burn/collection.json": collection("burn"),
 };
 const busy = new Set<string>();
+let requests = 0;
 const server = http.createServer((req, res) => {
+  requests++;
   if (busy.has(req.url ?? "")) return res.writeHead(503, { "retry-after": "0" }).end();
   const body = routes[req.url ?? ""];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
@@ -97,25 +99,31 @@ try {
   assert.match(text(await call("search_collections", { query: "burn", session })), /^In Local test:/, "searches the session's catalog");
   assert.match(text(await call("search_collections", { query: "burn", session: guess() })), /Copy it exactly from the open_view result/);
 
+  const description = async () => ((await call("describe_collection", { session, id: "burn" })).structuredContent as { description: string }).description;
   const card = await call("describe_collection", { session, id: "burn" });
   assert.equal(card.isError, undefined);
   assert.equal((card.structuredContent as { description: string }).description, "burn data", "describes a collection of the session's catalog");
   assert.match(text(await call("describe_collection", { session, id: "../catalog.json" })), /has no collection/, "an unknown id is refused");
   assert.match(text(await call("describe_collection", { session: guess(), id: "burn" })), /Copy it exactly from the open_view result/);
-  routes["/burn/collection.json"] = collection("rain");
-  assert.match(text(await call("describe_collection", { session, id: "burn" })), /did not return/, "a record with another id is refused");
+  const beforeCards = requests;
+  routes["/burn/collection.json"] = { ...collection("burn"), description: "burn data, revised" };
   busy.add("/burn/collection.json");
-  assert.equal(text(await call("describe_collection", { session, id: "burn" })), SLOW_DOWN, "a refused fetch says the catalog is busy");
+  for (let i = 0; i < 3; i++) assert.equal(await description(), "burn data", "a card is kept from the list read");
+  assert.equal(requests, beforeCards, "so repeated cards send no request, even to a busy catalog");
   busy.clear();
-  routes["/burn/collection.json"] = collection("burn");
   const cacheFile = path.join(dataDir, ".summary-index.json");
+  const kept = JSON.parse(await fs.readFile(cacheFile, "utf-8"));
+  kept[local.url].at = Date.now() - 25 * 3_600_000;
+  await fs.writeFile(cacheFile, JSON.stringify(kept));
+  assert.equal(await description(), "burn data, revised", "a change is picked up when the list is read again");
+  routes["/burn/collection.json"] = collection("burn");
   const old = { [local.url]: { at: Date.now(), truncated: false, collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null, text: "" }] } };
   await fs.writeFile(cacheFile, JSON.stringify(old));
-  assert.equal((await call("describe_collection", { session, id: "burn" })).isError, undefined, "a cache entry without addresses is read again");
+  assert.equal(await description(), "burn data", "a cache entry without addresses is read again");
   assert.match(await fs.readFile(cacheFile, "utf-8"), /"href":"http/, "and rewritten with them");
-  const elsewhere = { [local.url]: { ...old[local.url], collections: [{ ...old[local.url].collections[0], href: "http://localhost/burn/collection.json" }] } };
-  await fs.writeFile(cacheFile, JSON.stringify(elsewhere));
-  assert.match(text(await call("describe_collection", { session, id: "burn" })), /keeps this collection at an address this server does not request \(not https, or on a private network\)/, "a stored address that is not allowed is not requested");
+  const noCards = { [local.url]: { ...old[local.url], collections: [{ ...old[local.url].collections[0], href: "http://localhost/burn/collection.json" }] } };
+  await fs.writeFile(cacheFile, JSON.stringify(noCards));
+  assert.equal(await description(), "burn data", "a cache entry without cards is read again, its stored address not requested");
   await fs.rm(cacheFile);
 
   const preview = await call("preview_collection", { session, id: "burn" });

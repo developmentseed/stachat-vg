@@ -12,6 +12,7 @@ interface CollectionSummary {
   end: string | null;
   text: string;
   href: string;
+  detail: ReturnType<typeof toDetail>;
 }
 
 interface CachedSummary {
@@ -145,7 +146,7 @@ const readSummaryCache = (): Promise<Record<string, CachedSummary>> =>
     .then((cache: Record<string, CachedSummary>) => (isRecord(cache) ? cache : {}))
     .catch(() => ({}));
 const isFresh = (entry: CachedSummary | undefined): entry is CachedSummary =>
-  !!entry && Date.now() - entry.at < SUMMARY_TTL_MS && entry.collections.every((c) => typeof c.href === "string");
+  !!entry && Date.now() - entry.at < SUMMARY_TTL_MS && entry.collections.every((c) => typeof c.href === "string" && isRecord(c.detail));
 
 const cacheWrites = new PQueue({ concurrency: 1 });
 
@@ -171,7 +172,7 @@ async function readSummary(catalog: Catalog, timeoutMs?: number): Promise<Summar
   if (!read) return `${catalog.title} did not answer.`;
   if (read.refused && !read.records.length) return SLOW_DOWN;
   if (read.skipped && !read.records.length) return `None of the collections of ${catalog.title} could be read. Some of its links point at addresses ${NOT_ALLOWED}.`;
-  const entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut, skipped: read.skipped };
+  const entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href, detail: toDetail(record, href) })), truncated: read.truncated, timedOut: read.timedOut, skipped: read.skipped };
   if (read.refused) return withNotes(entry, " The catalog refused some requests, so the list may be incomplete.", true);
   if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
   return withNotes(entry, "", false);
