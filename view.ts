@@ -244,7 +244,7 @@ async function pick(c: Collection, byChat = false) {
 
 const report = (collection?: string) =>
   (reportsInOrder = reportsInOrder.then(() =>
-    app.callServerTool({ name: "report_selection", arguments: { session, ...(collection && { collection }) } }).catch(() => null),
+    app.callServerTool({ name: "report_selection", arguments: { session, collection } }).catch(() => null),
   ));
 
 el("back").addEventListener("click", () => {

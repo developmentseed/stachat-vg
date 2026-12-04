@@ -198,17 +198,18 @@ export function createServer(eventsOrigin: string): McpServer {
     async ({ session, collection }): Promise<CallToolResult> => {
       const state = await readSession(session);
       if (!state) return fail(NO_SESSION);
-      const catalog = await findCatalog(state.catalog);
-      if (typeof catalog === "string") return fail(catalog);
-      let picked;
+      let selection = "";
       if (collection !== undefined) {
+        const catalog = await findCatalog(state.catalog);
+        if (typeof catalog === "string") return fail(catalog);
         const read = await summaryOf(catalog);
         if (typeof read === "string") return fail(read);
-        picked = read.collections.find((c) => c.id === collection);
+        const picked = read.collections.find((c) => c.id === collection);
         if (!picked) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+        selection = `In ${catalog.title}, the user picked ${lineOf(picked)}`;
       }
-      await saveSession(session, { catalog: catalog.url, collection });
-      await saveSelection(session, picked ? `In ${catalog.title}, the user picked ${lineOf(picked)}` : "");
+      await saveSession(session, { catalog: state.catalog, collection });
+      await saveSelection(session, selection);
       return reply("report_selection", "saved");
     },
   );
