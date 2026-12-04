@@ -123,7 +123,7 @@ try {
   assert.match(await fs.readFile(cacheFile, "utf-8"), /"href":"http/, "and rewritten with them");
   const noCards = { [local.url]: { ...old[local.url], collections: [{ ...old[local.url].collections[0], href: "http://localhost/burn/collection.json" }] } };
   await fs.writeFile(cacheFile, JSON.stringify(noCards));
-  assert.equal(await description(), "burn data", "a cache entry without cards is read again, its stored address not requested");
+  assert.equal(await description(), "burn data", "a cache entry without cards is read again");
   await fs.rm(cacheFile);
 
   const preview = await call("preview_collection", { session, id: "burn" });
