@@ -157,30 +157,42 @@ const cacheSummary = (url: string, entry: CachedSummary) =>
     await replaceFile(summaryCacheFile, JSON.stringify(fresh));
   });
 
-export async function summaryOf(
-  catalog: Catalog,
-  timeoutMs?: number,
-): Promise<{ collections: CollectionSummary[]; notes: string; refused: boolean } | string> {
-  const cached = (await readSummaryCache())[catalog.url];
-  let entry: CachedSummary;
-  let notes = "";
-  let refused = false;
-  if (isFresh(cached)) {
-    entry = cached;
-    const hours = Math.floor((Date.now() - entry.at) / 3_600_000);
-    notes = hours ? ` Read ${hours} h ago.` : " Read under an hour ago.";
-  } else {
-    const read = await readCollections(catalog.url, timeoutMs);
-    if (!read) return `${catalog.title} did not answer.`;
-    if (read.refused && !read.records.length) return SLOW_DOWN;
-    if (read.skipped && !read.records.length) return `None of the collections of ${catalog.title} could be read. Some of its links point at addresses ${NOT_ALLOWED}.`;
-    refused = read.refused;
-    entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut, skipped: read.skipped };
-    if (read.refused) notes = " The catalog refused some requests, so the list may be incomplete.";
-    else if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
-  }
+type Summary = { collections: CollectionSummary[]; notes: string; refused: boolean } | string;
+
+function withNotes(entry: CachedSummary, notes: string, refused: boolean): Summary {
   if (entry.skipped) notes = ` Some links point at addresses ${NOT_ALLOWED}, so the list may be incomplete.${notes}`;
   if (entry.timedOut) notes = ` Some links did not answer in time, so the list may be incomplete.${notes}`;
   if (entry.truncated) notes = ` Only the first ${entry.collections.length} were read.${notes}`;
   return { collections: entry.collections, notes, refused };
+}
+
+async function readSummary(catalog: Catalog, timeoutMs?: number): Promise<Summary> {
+  const read = await readCollections(catalog.url, timeoutMs);
+  if (!read) return `${catalog.title} did not answer.`;
+  if (read.refused && !read.records.length) return SLOW_DOWN;
+  if (read.skipped && !read.records.length) return `None of the collections of ${catalog.title} could be read. Some of its links point at addresses ${NOT_ALLOWED}.`;
+  const entry = { at: Date.now(), collections: read.records.map(({ record, href }) => ({ ...toSummary(record), href })), truncated: read.truncated, timedOut: read.timedOut, skipped: read.skipped };
+  if (read.refused) return withNotes(entry, " The catalog refused some requests, so the list may be incomplete.", true);
+  if (read.records.length) await cacheSummary(catalog.url, entry).catch((e: unknown) => console.error(`summary cache not written: ${e}`));
+  return withNotes(entry, "", false);
+}
+
+const BUSY_MS = 5 * 60 * 1000;
+const reads = new Map<string, { at: number; reply: Promise<Summary> }>();
+
+export async function summaryOf(catalog: Catalog, timeoutMs?: number, busyMs = BUSY_MS): Promise<Summary> {
+  const cached = (await readSummaryCache())[catalog.url];
+  if (isFresh(cached)) {
+    const hours = Math.floor((Date.now() - cached.at) / 3_600_000);
+    return withNotes(cached, hours ? ` Read ${hours} h ago.` : " Read under an hour ago.", false);
+  }
+  const held = reads.get(catalog.url);
+  if (held && Date.now() - held.at < busyMs) return held.reply;
+  const reply = readSummary(catalog, timeoutMs);
+  reads.set(catalog.url, { at: Infinity, reply });
+  reply.then(
+    (done) => (typeof done === "string" || done.refused ? reads.set(catalog.url, { at: Date.now(), reply }) : reads.delete(catalog.url)),
+    () => reads.delete(catalog.url),
+  );
+  return reply;
 }

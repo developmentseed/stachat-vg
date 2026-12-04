@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -70,6 +71,9 @@ const routes: Record<string, { status: number; body?: unknown; headers?: Record<
   "/slow.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "hanging" }] } },
   "/mixed.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "http://localhost/burn/collection.json" }] } },
   "/fenced.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "s3://bucket/burn/collection.json" }, { rel: "child", href: "gone/collection.json" }] } },
+  "/burst.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }] } },
+  "/partly.json": { status: 200, body: { type: "Catalog", links: [{ rel: "child", href: "rain/collection.json" }, { rel: "child", href: "refusing.json" }] } },
+  "/flaky.json": { status: 429, headers: { "retry-after": "0" } },
 };
 let requests = 0;
 const server = http.createServer((req, res) => {
@@ -148,6 +152,29 @@ try {
   assert.equal(refused.isError, true);
   assert.equal(text(refused), SLOW_DOWN);
 
+  const beforeBurst = requests;
+  const burst = await Promise.all(Array.from({ length: 5 }, () => summaryOf({ url: `${base}/burst.json`, title: "Burst" })));
+  assert.equal(requests - beforeBurst, 2, "calls that arrive together share one read");
+  for (const reply of burst) assert.deepEqual(reply, burst[0]);
+
+  const flaky = { url: `${base}/flaky.json`, title: "Flaky" };
+  assert.equal(await summaryOf(flaky, undefined, 300), SLOW_DOWN);
+  const afterRefusal = requests;
+  assert.equal(await summaryOf(flaky, undefined, 300), SLOW_DOWN, "a refused catalog counts as busy");
+  assert.equal(requests, afterRefusal, "without another request");
+  routes["/flaky.json"] = routes["/burst.json"];
+  await sleep(350);
+  const recovered = await summaryOf(flaky, undefined, 300);
+  assert.equal(typeof recovered === "object" && recovered.collections[0].id, "rain", "after the busy period it is read again");
+
+  const partly = { url: `${base}/partly.json`, title: "Partly" };
+  const partial = await summaryOf(partly, undefined, 300);
+  assert.equal(typeof partial === "object" && partial.refused, true);
+  assert.match(typeof partial === "object" ? partial.notes : "", /refused some requests, so the list may be incomplete/);
+  const afterPartial = requests;
+  assert.deepEqual(await summaryOf(partly, undefined, 300), partial, "a partial read is served again in the busy period");
+  assert.equal(requests, afterPartial, "without another request");
+
   await search("fire", "Empty");
   const beforeEmpty = requests;
   await search("fire", "Empty");
@@ -172,4 +199,4 @@ try {
   await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused");
+console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused, reads shared, failed and partial reads held for a while");
