@@ -57,6 +57,8 @@ jobs:
             Review this pull request's diff for correctness bugs, security
             issues, and clear best-practice problems. Skip nits and anything
             a linter or formatter already enforces.
+            Do not run or report on the typecheck, build or checks. The
+            Checks workflow runs them on every pull request.
             Then read CODING_STANDARDS.md at the repo root and check the
             lines this diff adds or changes against it. Each violation is a
             blocking finding that names the rule as
