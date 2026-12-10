@@ -95,8 +95,15 @@ assert.ok(timedOut instanceof Error && timedOut.name === "TimeoutError", `held c
 assert.ok(heldFor < 900, `timeout ended the wait on a held host after ${heldFor} ms`);
 assert.equal(hits["/hold"], 1, "the retry never reached the server");
 
-for (let i = 0; i <= MAX_HOSTS; i++) await request(`http://host-${i}.invalid/`);
+const onHold = hostCount();
+for (let i = 0; i < MAX_HOSTS; i++) await request(`http://host-${i}.invalid/`);
 assert.equal(hostCount(), MAX_HOSTS, "idle hosts past the cap are dropped");
+const oldestIdle = `http://host-${onHold}.invalid/`;
+await request(oldestIdle);
+const usedAgain = Date.now();
+await request("http://one-more.invalid/");
+await request(oldestIdle);
+assert.ok(Date.now() - usedAgain >= 150, `a host used again is not the next one dropped, its next call went ${Date.now() - usedAgain} ms later`);
 
 const post = await request(`${other}/busy`, { method: "POST" });
 assert.ok(Date.now() - start >= 950, `a host on hold kept its queue past the cap, its next call ended ${Date.now() - start} ms after the hold began`);
