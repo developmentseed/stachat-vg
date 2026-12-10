@@ -1,8 +1,9 @@
 import { request } from "./request.ts";
 import { getJson, isRecord, linkTo, mayRequest } from "./stac.ts";
-import { BUSY_MS, corners, day, field, list, NOT_ALLOWED, plain, SLOW_DOWN, str } from "./summaries.ts";
+import { BUSY_MS, corners, day, field, list, NOT_ALLOWED, plain, str } from "./summaries.ts";
 
 const VEDA_TILER = "https://openveda.cloud/api/raster";
+export const TRY_LATER = "The catalog is busy or did not answer in time, even after waiting. Try again in a few minutes.";
 const RENDER_KEYS = new Set(["assets", "expression", "rescale", "colormap_name", "colormap", "bidx", "nodata", "resampling", "color_formula"]);
 const NO_DATA_THERE = "This collection has no data in the area asked for, so the map is empty there. Another dataset may cover it.";
 
@@ -189,7 +190,7 @@ async function readPreview(
   const record = await get(href);
   if (progress.skipped) return { available: false, reason: `The catalog keeps this collection at an address ${NOT_ALLOWED}.` };
   if (!record || record.id !== id) {
-    return { available: false, reason: progress.refused || progress.timedOut ? SLOW_DOWN : "The catalog did not return this collection." };
+    return { available: false, reason: progress.refused || progress.timedOut ? TRY_LATER : "The catalog did not return this collection." };
   }
   const renders = isRecord(record.renders) ? record.renders : {};
   const render = renders.dashboard ?? Object.values(renders)[0];
@@ -203,7 +204,7 @@ async function readPreview(
   const item = before ? before : await firstItem(record, href, get, {});
   const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...(before ? onOrBefore : null) }) : undefined;
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
-  if (progress.refused || progress.timedOut) return { available: false, reason: SLOW_DOWN };
+  if (progress.refused || progress.timedOut) return { available: false, reason: TRY_LATER };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
   const drawn = span
     ? periodicDay(datetime, datetime ? before : item, span)
