@@ -1,6 +1,6 @@
 import PQueue from "p-queue";
 
-const USER_AGENT = "stachat/0.0.0 (+https://github.com/vgeorge/stachat)";
+const USER_AGENT = "stachat/0.0.0 (+https://github.com/developmentseed/stachat-vg)";
 
 export const RETRY_STATUS = new Set([429, 503, 504]);
 const MAX_RETRIES = 2;
