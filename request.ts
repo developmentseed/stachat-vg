@@ -16,12 +16,18 @@ export function retryDelay(retryAfter: string | null, attempt: number, now = Dat
   return Math.min(wait, MAX_WAIT_MS);
 }
 
+export const MAX_HOSTS = 500;
 const queues = new Map<string, PQueue>();
 const holds = new Map<string, { until: number; timer: NodeJS.Timeout }>();
 
+export const hostCount = () => queues.size;
+
 function queueFor(host: string): PQueue {
   let queue = queues.get(host);
-  if (!queue) queues.set(host, (queue = new PQueue({ intervalCap: 1, interval: MIN_GAP_MS, strict: true })));
+  if (queue) return queue;
+  const idle = queues.size >= MAX_HOSTS && [...queues].find(([name, q]) => q.size + q.pending === 0 && !holds.has(name));
+  if (idle) queues.delete(idle[0]);
+  queues.set(host, (queue = new PQueue({ intervalCap: 1, interval: MIN_GAP_MS, strict: true })));
   return queue;
 }
 

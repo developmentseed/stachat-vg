@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mapLimit, request, retryDelay } from "./request.ts";
+import { MAX_HOSTS, hostCount, mapLimit, request, retryDelay } from "./request.ts";
 
 const now = Date.parse("2026-11-27T12:00:00Z");
 assert.equal(retryDelay("2", 0, now), 2000);
@@ -53,6 +53,7 @@ const sentAt: number[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   if (String(input).startsWith(base)) sentAt.push(Date.now());
+  if (String(input).endsWith(".invalid/")) return Promise.resolve(new Response());
   return realFetch(input, init);
 };
 
@@ -94,7 +95,11 @@ assert.ok(timedOut instanceof Error && timedOut.name === "TimeoutError", `held c
 assert.ok(heldFor < 900, `timeout ended the wait on a held host after ${heldFor} ms`);
 assert.equal(hits["/hold"], 1, "the retry never reached the server");
 
+for (let i = 0; i <= MAX_HOSTS; i++) await request(`http://host-${i}.invalid/`);
+assert.equal(hostCount(), MAX_HOSTS, "idle hosts past the cap are dropped");
+
 const post = await request(`${other}/busy`, { method: "POST" });
+assert.ok(Date.now() - start >= 950, `a host on hold kept its queue past the cap, its next call ended ${Date.now() - start} ms after the hold began`);
 assert.equal(post.status, 503);
 assert.equal(hits["/busy"], 4, "a refused POST is not resent");
 
