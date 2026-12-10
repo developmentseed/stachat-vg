@@ -57,6 +57,14 @@ globalThis.fetch = (input, init) => {
   return realFetch(input, init);
 };
 
+for (let i = 0; i < MAX_HOSTS; i++) await request(`http://host-${i}.invalid/`);
+await request("http://host-0.invalid/");
+const usedAgain = Date.now();
+await request("http://one-more.invalid/");
+assert.equal(hostCount(), MAX_HOSTS, "an idle host is dropped past the cap");
+await request("http://host-0.invalid/");
+assert.ok(Date.now() - usedAgain >= 150, `the oldest host, used again, is not the one dropped, its next call went ${Date.now() - usedAgain} ms later`);
+
 const paths = Array.from({ length: 10 }, (_, i) => `/item-${i}`);
 const begun = Date.now();
 const [bodies, otherHostAt] = await Promise.all([
@@ -95,16 +103,7 @@ assert.ok(timedOut instanceof Error && timedOut.name === "TimeoutError", `held c
 assert.ok(heldFor < 900, `timeout ended the wait on a held host after ${heldFor} ms`);
 assert.equal(hits["/hold"], 1, "the retry never reached the server");
 
-const onHold = hostCount();
-for (let i = 0; i < MAX_HOSTS; i++) await request(`http://host-${i}.invalid/`);
-assert.equal(hostCount(), MAX_HOSTS, "idle hosts past the cap are dropped");
-const oldestIdle = `http://host-${onHold}.invalid/`;
-await request(oldestIdle);
-const usedAgain = Date.now();
-await request("http://one-more.invalid/");
-await request(oldestIdle);
-assert.ok(Date.now() - usedAgain >= 150, `a host used again is not the next one dropped, its next call went ${Date.now() - usedAgain} ms later`);
-
+for (let i = 0; i < MAX_HOSTS; i++) await request(`http://later-${i}.invalid/`);
 const post = await request(`${other}/busy`, { method: "POST" });
 assert.ok(Date.now() - start >= 950, `a host on hold kept its queue past the cap, its next call ended ${Date.now() - start} ms after the hold began`);
 assert.equal(post.status, 503);
