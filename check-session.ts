@@ -78,8 +78,9 @@ try {
   const logged: unknown[][] = [];
   const consoleError = console.error;
   console.error = (...line) => logged.push(line);
-  const refused = await call("get_selection", { session: miscopied });
-  console.error = consoleError;
+  const refused = await call("get_selection", { session: miscopied }).finally(() => {
+    console.error = consoleError;
+  });
   assert.equal(refused.isError, true, "a right head with an invented, too long tail is refused");
   assert.deepEqual(logged, [[`tool=get_selection failed model_chars=${text(refused).length}`]], "a failed call logs its tool and the length of its text, not the text");
   assert.match(text(refused), /20 characters.*Copy it exactly from the open_view result in this chat and call this tool again/, "and told to copy the id again");
