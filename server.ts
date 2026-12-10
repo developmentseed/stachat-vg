@@ -41,7 +41,8 @@ function reply(tool: string, modelText: string): CallToolResult {
   return { content: [{ type: "text", text: modelText }] };
 }
 
-function fail(text: string): CallToolResult {
+function fail(tool: string, text: string): CallToolResult {
+  console.error(`tool=${tool} failed model_chars=${text.length}`);
   return { content: [{ type: "text", text }], isError: true };
 }
 
@@ -68,11 +69,11 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ query, session, catalog: wanted }): Promise<CallToolResult> => {
       const state = session === undefined ? null : await readSession(session);
-      if (session !== undefined && !state) return fail(NO_SESSION);
+      if (session !== undefined && !state) return fail("search_collections", NO_SESSION);
       const catalog = await findCatalog(state?.catalog ?? wanted);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("search_collections", catalog);
       const read = await summaryOf(catalog);
-      if (typeof read === "string") return fail(read);
+      if (typeof read === "string") return fail("search_collections", read);
       const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       if (words.length === 0) {
         return reply(
@@ -116,9 +117,9 @@ export function createServer(eventsOrigin: string): McpServer {
     async ({ catalog: wanted, session: given }): Promise<CallToolResult> => {
       const known = given === undefined ? null : await readSession(given);
       const catalog = await findCatalog(wanted ?? known?.catalog);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("open_view", catalog);
       const read = await summaryOf(catalog);
-      if (typeof read === "string") return fail(read);
+      if (typeof read === "string") return fail("open_view", read);
       const already = given !== undefined && known !== null;
       const session = already ? given : await startSession(catalog.url);
       const collection = known?.catalog === catalog.url ? known.collection : undefined;
@@ -156,17 +157,17 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ session, catalog: wanted, collection, datetime, bbox }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail(NO_SESSION);
-      if (!wanted && !collection && !datetime && !bbox) return fail("Give what changes: a catalog, collection, datetime or bbox.");
+      if (!state) return fail("update_view", NO_SESSION);
+      if (!wanted && !collection && !datetime && !bbox) return fail("update_view", "Give what changes: a catalog, collection, datetime or bbox.");
       const catalog = await findCatalog(wanted ?? state.catalog);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("update_view", catalog);
       const id = collection ?? (catalog.url === state.catalog ? state.collection : undefined);
-      if ((datetime || bbox) && !id) return fail("No collection is shown in the view. Give the collection with the day or area.");
+      if ((datetime || bbox) && !id) return fail("update_view", "No collection is shown in the view. Give the collection with the day or area.");
       if (collection) {
         const read = await summaryOf(catalog);
-        if (typeof read === "string") return fail(read);
+        if (typeof read === "string") return fail("update_view", read);
         if (!read.collections.some((c) => c.id === collection)) {
-          return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
+          return fail("update_view", read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
       await saveSession(session, { catalog: catalog.url, collection: id });
@@ -178,6 +179,7 @@ export function createServer(eventsOrigin: string): McpServer {
       }
       if (!sent) {
         return fail(
+          "update_view",
           `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
         );
       }
@@ -197,15 +199,15 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ session, collection }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail(NO_SESSION);
+      if (!state) return fail("report_selection", NO_SESSION);
       let selection = "";
       if (collection !== undefined) {
         const catalog = await findCatalog(state.catalog);
-        if (typeof catalog === "string") return fail(catalog);
+        if (typeof catalog === "string") return fail("report_selection", catalog);
         const read = await summaryOf(catalog);
-        if (typeof read === "string") return fail(read);
+        if (typeof read === "string") return fail("report_selection", read);
         const picked = read.collections.find((c) => c.id === collection);
-        if (!picked) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+        if (!picked) return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
         selection = `In ${catalog.title}, the user picked ${lineOf(picked)}`;
       }
       await saveSession(session, { catalog: state.catalog, collection });
@@ -226,13 +228,13 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ session, id }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail(NO_SESSION);
+      if (!state) return fail("describe_collection", NO_SESSION);
       const catalog = await findCatalog(state.catalog);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("describe_collection", catalog);
       const read = await summaryOf(catalog);
-      if (typeof read === "string") return fail(read);
+      if (typeof read === "string") return fail("describe_collection", read);
       const detail = read.collections.find((c) => c.id === id)?.detail;
-      if (!detail) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      if (!detail) return fail("describe_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       return { ...reply("describe_collection", `Card for ${id} of ${catalog.title}.`), structuredContent: detail };
     },
   );
@@ -249,13 +251,13 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ session, id, datetime, bbox }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail(NO_SESSION);
+      if (!state) return fail("preview_collection", NO_SESSION);
       const catalog = await findCatalog(state.catalog);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("preview_collection", catalog);
       const read = await summaryOf(catalog);
-      if (typeof read === "string") return fail(read);
+      if (typeof read === "string") return fail("preview_collection", read);
       const href = read.collections.find((c) => c.id === id)?.href;
-      if (!href) return fail(read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      if (!href) return fail("preview_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const preview = await previewFor(catalog.url, href, id, datetime, bbox, { fromFile: catalog.url !== DEFAULT_CATALOG.url });
       const text = preview.available ? [`${id} drawn for ${preview.datetime}.`, ...preview.notes].join(" ") : preview.reason;
       return { ...reply("preview_collection", text), structuredContent: preview };
@@ -274,11 +276,11 @@ export function createServer(eventsOrigin: string): McpServer {
     },
     async ({ session }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail(NO_SESSION);
+      if (!state) return fail("list_collections", NO_SESSION);
       const catalog = await findCatalog(state.catalog);
-      if (typeof catalog === "string") return fail(catalog);
+      if (typeof catalog === "string") return fail("list_collections", catalog);
       const read = await summaryOf(catalog);
-      if (typeof read === "string") return fail(read);
+      if (typeof read === "string") return fail("list_collections", read);
       return { ...reply("list_collections", `${read.collections.length} collections of ${catalog.title}.`), structuredContent: { ...listing(catalog, read.collections), overview: overviewFacts(read.collections) } };
     },
   );
@@ -308,7 +310,7 @@ export function createServer(eventsOrigin: string): McpServer {
       annotations: { readOnlyHint: true },
     },
     async ({ session }): Promise<CallToolResult> => {
-      if (!(await readSession(session))) return fail(NO_SESSION);
+      if (!(await readSession(session))) return fail("get_selection", NO_SESSION);
       return reply("get_selection", (await readSelection(session)) || "Nothing selected yet. Ask the user to pick a collection in the view.");
     },
   );
@@ -342,10 +344,10 @@ export function createServer(eventsOrigin: string): McpServer {
           return reply("add_catalog", `Already saved.\n${listCatalogsText(catalogs)}`);
         }
         const found = await fetchCatalogTitle(address);
-        if (found === "busy") return fail(SLOW_DOWN);
-        if (found === "unreachable") return fail(`Could not connect to ${address} (DNS, TLS or network failure). Nothing saved.`);
-        if (found === "redirected") return fail(`${address} redirects to another address. Ask the user for the final address. Nothing saved.`);
-        if (!found) return fail(`${address} did not answer as a STAC catalog (no stac_version and links). Nothing saved.`);
+        if (found === "busy") return fail("add_catalog", SLOW_DOWN);
+        if (found === "unreachable") return fail("add_catalog", `Could not connect to ${address} (DNS, TLS or network failure). Nothing saved.`);
+        if (found === "redirected") return fail("add_catalog", `${address} redirects to another address. Ask the user for the final address. Nothing saved.`);
+        if (!found) return fail("add_catalog", `${address} did not answer as a STAC catalog (no stac_version and links). Nothing saved.`);
         const next = await updateCatalogs((current) =>
           current.some((c) => c.url === address) ? current : [...current, { url: address, title: found.title }],
         );
@@ -365,14 +367,14 @@ export function createServer(eventsOrigin: string): McpServer {
       },
       async ({ url }): Promise<CallToolResult> => {
         const address = normalizeUrl(url);
-        if (address === DEFAULT_CATALOG.url) return fail("The default catalog cannot be removed.");
+        if (address === DEFAULT_CATALOG.url) return fail("remove_catalog", "The default catalog cannot be removed.");
         let removed = false;
         const next = await updateCatalogs((current) => {
           const kept = current.filter((c) => c.url !== address);
           removed = kept.length < current.length;
           return kept;
         });
-        if (!removed) return fail(`${address} is not saved.\n${listCatalogsText(next)}`);
+        if (!removed) return fail("remove_catalog", `${address} is not saved.\n${listCatalogsText(next)}`);
         return reply("remove_catalog", `Removed.\n${listCatalogsText(next)}`);
       },
     );
