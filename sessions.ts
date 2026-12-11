@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import PQueue from "p-queue";
 import { DATA_DIR, replaceFile } from "./catalogs.ts";
 
 interface Session {
@@ -57,11 +58,14 @@ export const readSelection = (session: string) => fs.readFile(selectionFile(sess
 export const readUpdate = (session: string): Promise<{ version: number; update?: unknown }> =>
   fs.readFile(updateFile(session), "utf-8").then(JSON.parse, () => ({ version: 0 }));
 
-export async function saveUpdate(session: string, update?: unknown): Promise<number> {
-  const version = (await readUpdate(session)).version + 1;
-  await replaceFile(updateFile(session), JSON.stringify({ version, update }));
-  return version;
-}
+const updates = new PQueue({ concurrency: 1 });
+
+export const saveUpdate = (session: string, update?: unknown): Promise<number> =>
+  updates.add(async () => {
+    const version = (await readUpdate(session)).version + 1;
+    await replaceFile(updateFile(session), JSON.stringify({ version, update }));
+    return version;
+  });
 
 export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
 

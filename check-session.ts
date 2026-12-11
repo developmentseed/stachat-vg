@@ -174,6 +174,9 @@ try {
   await update({ catalog: "other" });
   assert.deepEqual(await view.next(), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
+  const { version } = await poll(session);
+  await Promise.all([update({ collection: "a" }), update({ collection: "a" })]);
+  assert.equal((await poll(session)).version, version + 2, "updates sent together each get a version");
   view.close();
   assert.match(text(await update({ collection: "a" })), /^The view has not picked this up yet\. It will show Other test, collection a as soon as it is on screen/, "a view that stopped polling gets the update later");
   assert.deepEqual((await poll(session)).update, { catalog: otherCatalog, collection: "a", chose: true }, "so the update stays saved");
