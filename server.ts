@@ -36,12 +36,25 @@ const BBOX = z
   .length(4)
   .refine(([, south, , north]) => Math.abs(south) <= 90 && Math.abs(north) <= 90 && south <= north, "Latitude out of range");
 
-function reply(tool: string, modelText: string): CallToolResult {
+type Tool =
+  | "search_collections"
+  | "open_view"
+  | "update_view"
+  | "report_selection"
+  | "describe_collection"
+  | "preview_collection"
+  | "list_collections"
+  | "get_selection"
+  | "list_catalogs"
+  | "add_catalog"
+  | "remove_catalog";
+
+function reply(tool: Tool, modelText: string): CallToolResult {
   console.error(`tool=${tool} model_chars=${modelText.length}`);
   return { content: [{ type: "text", text: modelText }] };
 }
 
-function fail(tool: string, text: string): CallToolResult {
+function fail(tool: Tool, text: string): CallToolResult {
   console.error(`tool=${tool} failed model_chars=${text.length}`);
   return { content: [{ type: "text", text }], isError: true };
 }
