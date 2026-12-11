@@ -42,16 +42,17 @@ await Promise.all([createServer().connect(serverSide), client.connect(clientSide
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult;
 const poll = async (session: string, seen?: number) =>
-  (await call("poll_view", { session, seen })).structuredContent as { version: number; update?: unknown };
+  (await call("poll_view", { session, seen })).structuredContent as { version: number; updates: { version: number; update: unknown }[] };
 
 function follow(session: string) {
   let applied = 0;
   const updates: unknown[] = [];
   const polling = setInterval(async () => {
-    const polled = await poll(session, applied);
-    if (!polled.update || polled.version <= applied) return;
-    applied = polled.version;
-    updates.push(polled.update);
+    for (const { version, update } of (await poll(session, applied)).updates) {
+      if (version <= applied) continue;
+      applied = version;
+      updates.push(update);
+    }
   }, 50);
   const next = async () => {
     while (!updates.length) await sleep(20);
@@ -157,7 +158,7 @@ try {
   assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}".+do not open more views`), "says when no view listens, once");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
-  assert.deepEqual(Object.keys(await poll(session)), ["version"], "a refused update is not left for a view that opens later");
+  assert.deepEqual((await poll(session)).updates, [], "a refused update is not left for a view that opens later");
   const view = follow(session);
   assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
   assert.deepEqual(await view.next(), { catalog: local, collection: "burn", chose: true, datetime: "2020-03-01" }, "a named collection is marked as the chat's pick");
@@ -174,12 +175,16 @@ try {
   await update({ catalog: "other" });
   assert.deepEqual(await view.next(), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
-  const { version } = await poll(session);
-  await Promise.all([update({ collection: "a" }), update({ collection: "a" })]);
-  assert.equal((await poll(session)).version, version + 2, "updates sent together each get a version");
+  await Promise.all([update({ collection: "a" }), update({ collection: "b" })]);
+  const together = [await view.next(), await view.next()] as { collection: string }[];
+  assert.deepEqual(together.map((u) => u.collection).sort(), ["a", "b"], "updates sent together both reach the view");
   view.close();
-  assert.match(text(await update({ collection: "a" })), /^The view has not picked this up yet\. It will show Other test, collection a as soon as it is on screen/, "a view that stopped polling gets the update later");
-  assert.deepEqual((await poll(session)).update, { catalog: otherCatalog, collection: "a", chose: true }, "so the update stays saved");
+  assert.match(
+    text(await update({ collection: "a" })),
+    new RegExp(`^The view has not picked this up yet\\. It will show Other test, collection a as soon as it is on screen\\. If the user says the view is gone, call open_view once with session "${session}"`),
+    "a view that stopped polling gets the update later",
+  );
+  assert.deepEqual((await poll(session)).updates.at(-1)?.update, { catalog: otherCatalog, collection: "a", chose: true }, "so the update stays saved");
   assert.equal(((await call("open_view", { session })).structuredContent as { collection?: string }).collection, "a", "and so does the session's collection");
 
   const again = await call("open_view", { catalog: "local", session });

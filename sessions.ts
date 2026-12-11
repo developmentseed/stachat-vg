@@ -55,17 +55,30 @@ export const saveSession = (session: string, state: Session) => replaceFile(sess
 export const saveSelection = (session: string, text: string) => replaceFile(selectionFile(session), text);
 export const readSelection = (session: string) => fs.readFile(selectionFile(session), "utf-8").catch(() => "");
 
-export const readUpdate = (session: string): Promise<{ version: number; update?: unknown }> =>
-  fs.readFile(updateFile(session), "utf-8").then(JSON.parse, () => ({ version: 0 }));
+type Updates = { version: number; updates: { version: number; update: unknown }[] };
 
-const updates = new PQueue({ concurrency: 1 });
+const MAX_UPDATES = 20;
 
-export const saveUpdate = (session: string, update?: unknown): Promise<number> =>
-  updates.add(async () => {
-    const version = (await readUpdate(session)).version + 1;
-    await replaceFile(updateFile(session), JSON.stringify({ version, update }));
-    return version;
+export const readUpdates = (session: string): Promise<Updates> =>
+  fs.readFile(updateFile(session), "utf-8").then(JSON.parse, () => ({ version: 0, updates: [] }));
+
+const writes = new PQueue({ concurrency: 1 });
+
+const changeUpdates = (session: string, change: (saved: Updates) => Updates): Promise<number> =>
+  writes.add(async () => {
+    const next = change(await readUpdates(session));
+    await replaceFile(updateFile(session), JSON.stringify(next));
+    return next.version;
   });
+
+export const saveUpdate = (session: string, update: unknown) =>
+  changeUpdates(session, ({ version, updates }) => ({
+    version: version + 1,
+    updates: [...updates, { version: version + 1, update }].slice(-MAX_UPDATES),
+  }));
+
+export const dropUpdate = (session: string, dropped: number) =>
+  changeUpdates(session, ({ version, updates }) => ({ version, updates: updates.filter((u) => u.version !== dropped) }));
 
 export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
 

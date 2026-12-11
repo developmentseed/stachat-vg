@@ -37,7 +37,7 @@ const Update = z.object({
   bbox: z.array(z.number()).optional(),
 });
 type Update = z.infer<typeof Update>;
-const Polled = z.object({ version: z.number(), update: Update.optional() });
+const Polled = z.object({ updates: z.array(z.object({ version: z.number(), update: Update })) });
 
 const Detail = z.object({
   providers: z.array(z.object({ name: z.string(), roles: z.array(z.string()) })),
@@ -107,7 +107,6 @@ let session = "";
 let view: Listing | undefined;
 let pickedId = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
-let updatesInOrder = Promise.resolve();
 let follows = 0;
 let applied = 0;
 let wake = () => {};
@@ -334,12 +333,13 @@ async function follow() {
       el("following").hidden = !!polled;
       if (result?.isError) return;
       if (polled) reported = seen;
-      const update = polled?.update;
-      if (update && polled.version > applied) {
-        applied = polled.version;
-        updatesInOrder = updatesInOrder.then(() => (current === follows ? apply(update) : undefined)).catch(console.error);
-        continue;
+      const fresh = polled?.updates.filter(({ version }) => version > applied) ?? [];
+      for (const { version, update } of fresh) {
+        await apply(update).catch(console.error);
+        if (current !== follows) return;
+        applied = version;
       }
+      if (fresh.length) continue;
     }
     await new Promise<void>((resolve) => {
       wake = resolve;

@@ -16,10 +16,11 @@ import {
 } from "./catalogs.ts";
 import { previewFor } from "./preview.ts";
 import {
+  dropUpdate,
   NO_SESSION,
   readSelection,
   readSession,
-  readUpdate,
+  readUpdates,
   saveSeen,
   saveSelection,
   saveSession,
@@ -158,7 +159,7 @@ export function createServer(): McpServer {
           ...listing(catalog, read.collections),
           overview: overviewFacts(read.collections),
           ...(collection && { collection }),
-          version: (await readUpdate(session)).version,
+          version: (await readUpdates(session)).version,
         },
       };
     },
@@ -199,14 +200,19 @@ export function createServer(): McpServer {
       const seen = await seenBy(session, version);
       if (seen === null) {
         await saveSession(session, state);
-        await saveUpdate(session);
+        await dropUpdate(session, version);
         return fail(
           "update_view",
           `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
         );
       }
       const shown = [catalog.title, id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
-      if (seen < version) return reply("update_view", `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. Write one short sentence.`);
+      if (seen < version) {
+        return reply(
+          "update_view",
+          `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
+        );
+      }
       return reply("update_view", `The view is on ${shown}. Write one short sentence.`);
     },
   );
@@ -313,14 +319,14 @@ export function createServer(): McpServer {
     "poll_view",
     {
       title: "Poll for a view update",
-      description: "The session's latest update_view change and its version, for the view to apply. The view passes the version it has applied. Called by the view.",
+      description: "The session's recent update_view changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
       inputSchema: { session: SESSION, seen: z.number().int().min(0).optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
     async ({ session, seen }): Promise<CallToolResult> => {
       if (!(await readSession(session))) return fail("poll_view", NO_SESSION);
       if (seen !== undefined) await saveSeen(session, seen);
-      return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdate(session) };
+      return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdates(session) };
     },
   );
 
