@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DATA_DIR, replaceFile } from "./catalogs.ts";
 
 interface Session {
@@ -13,14 +14,15 @@ const SESSION_IDLE_MS = 24 * 3_600_000;
 const MAX_SESSIONS = 1000;
 const sessionFile = (session: string) => path.join(DATA_DIR, `.session-${session}.json`);
 const selectionFile = (session: string) => path.join(DATA_DIR, `.selection-${session}.txt`);
+const updateFile = (session: string) => path.join(DATA_DIR, `.update-${session}.json`);
+const seenFile = (session: string) => path.join(DATA_DIR, `.seen-${session}.txt`);
+const filesOf = (session: string) => [sessionFile(session), selectionFile(session), updateFile(session), seenFile(session)];
 const lastUsed = (file: string) =>
   fs.stat(file).then(
     (stat) => stat.mtimeMs,
     () => 0,
   );
 const isExpired = async (file: string) => Date.now() - (await lastUsed(file)) > SESSION_IDLE_MS;
-
-export const sessionExpired = (session: string) => isExpired(sessionFile(session));
 
 export const NO_SESSION =
   "Unknown or expired session. A session id is 20 characters, 0-9 and a-f. Copy it exactly from the open_view result in this chat and call this tool again. If that id fails too, call open_view without a session.";
@@ -31,7 +33,7 @@ async function makeRoom(maxSessions: number) {
   const dropped = used
     .sort((a, b) => b.at - a.at)
     .filter(({ at }, newer) => newer >= maxSessions - 1 || Date.now() - at > SESSION_IDLE_MS);
-  await Promise.all(dropped.flatMap(({ session }) => [sessionFile(session), selectionFile(session)].map((file) => fs.rm(file, { force: true }))));
+  await Promise.all(dropped.flatMap(({ session }) => filesOf(session).map((file) => fs.rm(file, { force: true }))));
 }
 
 export async function startSession(catalog: string, maxSessions = MAX_SESSIONS): Promise<string> {
@@ -51,3 +53,23 @@ export async function readSession(session: string): Promise<Session | null> {
 export const saveSession = (session: string, state: Session) => replaceFile(sessionFile(session), JSON.stringify(state));
 export const saveSelection = (session: string, text: string) => replaceFile(selectionFile(session), text);
 export const readSelection = (session: string) => fs.readFile(selectionFile(session), "utf-8").catch(() => "");
+
+export const readUpdate = (session: string): Promise<{ version: number; update?: unknown }> =>
+  fs.readFile(updateFile(session), "utf-8").then(JSON.parse, () => ({ version: 0 }));
+
+export async function saveUpdate(session: string, update?: unknown): Promise<number> {
+  const version = (await readUpdate(session)).version + 1;
+  await replaceFile(updateFile(session), JSON.stringify({ version, update }));
+  return version;
+}
+
+export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
+
+// A view polls every few seconds, so this waits that long for one to report the version.
+export async function seenBy(session: string, version: number): Promise<number | null> {
+  for (let tries = 0; ; tries++) {
+    const seen = await fs.readFile(seenFile(session), "utf-8").then(Number, () => null);
+    if ((seen ?? 0) >= version || tries === 7) return seen;
+    await sleep(750);
+  }
+}

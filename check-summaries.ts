@@ -98,7 +98,7 @@ await updateCatalogs(() => [
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-await Promise.all([createServer("http://localhost").connect(serverSide), client.connect(clientSide)]);
+await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
 const search = async (query: string, catalog: string) =>
   (await client.callTool({ name: "search_collections", arguments: { query, catalog } })) as CallToolResult;
 const text = (r: CallToolResult) => (r.content[0] as { text: string }).text;

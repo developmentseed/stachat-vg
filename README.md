@@ -55,9 +55,8 @@ All optional, read from the environment.
 
 | Variable | Effect | Default |
 | --- | --- | --- |
-| `PORT` | Port of the HTTP transport and the views' event streams | `3002` |
-| `EVENTS_PORT` | Port of the views' event streams in stdio mode. The first server copy to start holds it, the others publish through it. Change it if another program uses the port, or views never update | `3003` |
-| `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions and selections | source folder |
+| `PORT` | Port of the HTTP transport | `3002` |
+| `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions, selections and view updates | source folder |
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>` | unset |
 | `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to | local only |
 | `STACHAT_FIXED_CATALOGS` | When set, drops the `add_catalog` and `remove_catalog` tools. Set it when chats must not reach a private network, since `add_catalog` accepts any `https` address | unset |
