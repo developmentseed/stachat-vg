@@ -86,10 +86,6 @@ const isWebUrl = (href: string) => {
     return false;
   }
 };
-const errorText = (result: CallToolResult | null, fallback: string) => {
-  const first = result?.content?.[0];
-  return first?.type === "text" && first.text ? first.text.slice(0, 300) : fallback;
-};
 
 const map = L.map("map").setView([20, 0], 1);
 const WORLD = L.latLngBounds([-90, -180], [90, 180]);
@@ -139,7 +135,7 @@ function facts(pairs: [string, string | null][]) {
 function showDetail(c: Collection, result: CallToolResult | null) {
   const detail = Detail.safeParse(result?.structuredContent);
   if (result?.isError || !detail.success) {
-    el("card").replaceChildren(facts([["Dates", dates(c)], ["Id", c.id]]), node("p", errorText(result, "Could not load the details."), "hint"));
+    el("card").replaceChildren(facts([["Dates", dates(c)], ["Id", c.id]]), node("p", "Could not load the details.", "hint"));
     return;
   }
   const d = detail.data;
@@ -180,7 +176,7 @@ async function preview(c: Collection) {
   if (asked !== previews) return;
   const p = Preview.safeParse(result?.structuredContent).data;
   if (!p?.available || !p.tiles.startsWith(TILER)) {
-    const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? errorText(result, "Could not load the map."));
+    const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? "Could not load the map.");
     return void el("preview").replaceChildren(node("p", why, "hint"));
   }
   const bounds = boundsOf(p.bounds);
@@ -239,7 +235,7 @@ async function pick(c: Collection, byChat = false) {
   el("picked").textContent =
     saved && !saved.isError
       ? `Picked ${c.title}. The chat can see it now.`
-      : `Picked ${c.title}, but the chat cannot see it. ${errorText(saved, "Saving failed.")}`;
+      : `Picked ${c.title}, but the chat cannot see it. Saving failed.`;
 }
 
 const report = (collection?: string) =>
@@ -300,7 +296,7 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
     if (view !== shown) return;
     const listing = Listing.safeParse(result?.structuredContent).data;
     if (listing?.catalog.url !== catalog.url) {
-      el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. This is still ${shown.catalog.title}. ${errorText(result, "")}`.trim();
+      el("picked").textContent = `The chat switched to ${catalog.title}, but its list did not load. This is still ${shown.catalog.title}.`;
       return;
     }
     shown = listing;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes } from "./preview.ts";
-import { NOT_ALLOWED, SLOW_DOWN } from "./summaries.ts";
+import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes, TRY_LATER } from "./preview.ts";
+import { NOT_ALLOWED } from "./summaries.ts";
 
 const huge = "x".repeat(100_000);
 
@@ -212,8 +212,8 @@ try {
     { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` },
     "an items link the address guard refuses is not requested",
   );
-  assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
-  assert.deepEqual(await preview("slow", "2021-01-15"), { available: false, reason: SLOW_DOWN }, "a refused items read is not drawn");
+  assert.deepEqual(await preview("busy"), { available: false, reason: TRY_LATER });
+  assert.deepEqual(await preview("slow", "2021-01-15"), { available: false, reason: TRY_LATER }, "a refused items read is not drawn");
 
   const rgb = await fromFile("rgb", "2020-06-01");
   assert.ok(rgb.available);
@@ -281,7 +281,7 @@ try {
   assert.deepEqual(await fromFile("odd"), { available: false, reason: unreadable }, "statistics that are not numbers are refused");
   assert.deepEqual(
     await previewFor(base, `${base}/c/crowded`, "crowded", undefined, [0, 0, 1, 1], { tiler: `${base}/tiler`, fromFile: true }),
-    { available: false, reason: SLOW_DOWN },
+    { available: false, reason: TRY_LATER },
     "a refused area read does not draw a file from elsewhere",
   );
   assert.deepEqual(await fromFile("dropped"), { available: false, reason: unreadable }, "a tiler that drops the reply halfway is not drawn");
@@ -311,7 +311,7 @@ try {
   assert.equal(asked.length - start, 3, "calls that arrive together share one read of the record, the day and the area");
   assert.deepEqual(together, first);
   assert.deepEqual(await area(), first);
-  assert.deepEqual([await fromFile("one"), await preview("busy")], [one, { available: false, reason: SLOW_DOWN }]);
+  assert.deepEqual([await fromFile("one"), await preview("busy")], [one, { available: false, reason: TRY_LATER }]);
   assert.equal(asked.length - start, 3, "repeated previews ask neither the catalog nor the tiler, and a busy answer is held too");
   await preview("no2", "2021-01-16", [1, 2, 3, 4]);
   await preview("no2", "2021-01-15", [1, 2, 3, 5]);
@@ -321,7 +321,7 @@ try {
   routes["/c/no2"] = { ...periodic("no2"), renders: { dashboard: { ...render, colormap_name: "viridis" } } };
   try {
     Date.now = () => realNow() + 6 * 60_000;
-    assert.deepEqual(await preview("busy"), { available: false, reason: SLOW_DOWN });
+    assert.deepEqual(await preview("busy"), { available: false, reason: TRY_LATER });
     assert.ok(asked.length - start > 9, "a busy answer is asked again after a while");
     const kept = await area();
     assert.equal(kept.available && kept.colormap, "rdbu_r", "a preview is kept longer");
