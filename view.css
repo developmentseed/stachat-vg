@@ -158,7 +158,8 @@ button:focus-visible,
 }
 
 #picked,
-#following {
+#following,
+#paused {
   margin: 8px 0 0;
   color: GrayText;
   font-size: 12px;

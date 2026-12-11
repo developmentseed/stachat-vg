@@ -207,7 +207,13 @@ export function createServer(): McpServer {
         );
       }
       const shown = [catalog.title, id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
-      if (seen < version) {
+      if (seen.away) {
+        return reply(
+          "update_view",
+          `The view is paused or off screen. It will show ${shown} once the user clicks it or brings it back on screen. Tell the user that in one short sentence.`,
+        );
+      }
+      if (seen.version < version) {
         return reply(
           "update_view",
           `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
@@ -319,13 +325,13 @@ export function createServer(): McpServer {
     "poll_view",
     {
       title: "Poll for a view update",
-      description: "The session's recent update_view changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
-      inputSchema: { session: SESSION, seen: z.number().int().min(0).optional() },
+      description: "The session's recent update_view changes, each with its version, for the view to apply in order. The view passes the version it has applied, and away when it stops polling for a while. Called by the view.",
+      inputSchema: { session: SESSION, seen: z.number().int().min(0).optional(), away: z.boolean().optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ session, seen }): Promise<CallToolResult> => {
+    async ({ session, seen, away = false }): Promise<CallToolResult> => {
       if (!(await readSession(session))) return fail("poll_view", NO_SESSION);
-      if (seen !== undefined) await saveSeen(session, seen);
+      if (seen !== undefined) await saveSeen(session, { version: seen, away });
       return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdates(session) };
     },
   );

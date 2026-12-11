@@ -83,15 +83,20 @@ export const saveUpdate = (session: string, update: unknown) =>
 export const dropUpdate = (session: string, dropped: number) =>
   changeUpdates(session, ({ version, updates }) => ({ version, updates: updates.filter((u) => u.version !== dropped) }));
 
-export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
+type Seen = { version: number; away: boolean };
+
+export const saveSeen = (session: string, seen: Seen) => replaceFile(seenFile(session), JSON.stringify(seen));
 
 const VIEW_ANSWER_MS = 6_000;
 
-export async function seenBy(session: string, version: number): Promise<number | null> {
+export async function seenBy(session: string, version: number): Promise<Seen | null> {
   const until = Date.now() + VIEW_ANSWER_MS;
   for (;;) {
-    const seen = await fs.readFile(seenFile(session), "utf-8").then(Number, () => null);
-    if ((seen ?? 0) >= version || Date.now() >= until) return seen;
+    const seen: Seen | null = await fs
+      .readFile(seenFile(session), "utf-8")
+      .then(JSON.parse)
+      .catch(() => null);
+    if (seen?.away || (seen?.version ?? 0) >= version || Date.now() >= until) return seen;
     await sleep(750);
   }
 }
