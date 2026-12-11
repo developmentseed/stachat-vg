@@ -98,6 +98,6 @@ const post = await request(`${other}/busy`, { method: "POST" });
 assert.equal(post.status, 503);
 assert.equal(hits["/busy"], 4, "a refused POST is not resent");
 
-assert.deepEqual([...agents], ["stachat/0.0.0 (+https://github.com/vgeorge/stachat)"]);
+assert.deepEqual([...agents], ["stachat/0.0.0 (+https://github.com/developmentseed/stachat-vg)"]);
 console.log(`ok: peak ${cappedPeak} in flight through mapLimit, queued requests held, smallest gap ${Math.min(...gaps)} ms, other host not held, flaky answered on try 3, busy gave up after 3, held call timed out after ${heldFor} ms, POST sent once, agent ${[...agents][0]}`);
 server.close();
