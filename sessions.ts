@@ -60,7 +60,10 @@ type Updates = { version: number; updates: { version: number; update: unknown }[
 const MAX_UPDATES = 20;
 
 export const readUpdates = (session: string): Promise<Updates> =>
-  fs.readFile(updateFile(session), "utf-8").then(JSON.parse, () => ({ version: 0, updates: [] }));
+  fs
+    .readFile(updateFile(session), "utf-8")
+    .then(JSON.parse)
+    .catch(() => ({ version: 0, updates: [] }));
 
 const writes = new PQueue({ concurrency: 1 });
 

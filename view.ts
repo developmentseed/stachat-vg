@@ -37,7 +37,7 @@ const Update = z.object({
   bbox: z.array(z.number()).optional(),
 });
 type Update = z.infer<typeof Update>;
-const Polled = z.object({ updates: z.array(z.object({ version: z.number(), update: Update })) });
+const Polled = z.object({ updates: z.array(z.object({ version: z.number(), update: z.unknown() })) });
 
 const Detail = z.object({
   providers: z.array(z.object({ name: z.string(), roles: z.array(z.string()) })),
@@ -335,7 +335,9 @@ async function follow() {
       if (polled) reported = seen;
       const fresh = polled?.updates.filter(({ version }) => version > applied) ?? [];
       for (const { version, update } of fresh) {
-        await apply(update).catch(console.error);
+        const parsed = Update.safeParse(update);
+        if (parsed.success) await apply(parsed.data).catch(console.error);
+        else console.error(parsed.error);
         if (current !== follows) return;
         applied = version;
       }
