@@ -65,11 +65,13 @@ export async function saveUpdate(session: string, update?: unknown): Promise<num
 
 export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
 
-// A view polls every few seconds, so this waits that long for one to report the version.
+const VIEW_ANSWER_MS = 6_000;
+
 export async function seenBy(session: string, version: number): Promise<number | null> {
-  for (let tries = 0; ; tries++) {
+  const until = Date.now() + VIEW_ANSWER_MS;
+  for (;;) {
     const seen = await fs.readFile(seenFile(session), "utf-8").then(Number, () => null);
-    if ((seen ?? 0) >= version || tries === 7) return seen;
+    if ((seen ?? 0) >= version || Date.now() >= until) return seen;
     await sleep(750);
   }
 }
