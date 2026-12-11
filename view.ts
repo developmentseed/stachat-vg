@@ -28,7 +28,7 @@ const Listing = z.object({
 });
 type Listing = z.infer<typeof Listing>;
 type Collection = Listing["collections"][number];
-const ViewData = Listing.extend({ session: z.string(), collection: z.string().optional(), events: z.string() });
+const ViewData = Listing.extend({ session: z.string(), collection: z.string().optional(), version: z.number() });
 const Update = z.object({
   catalog: Catalog,
   collection: z.string().optional(),
@@ -37,6 +37,7 @@ const Update = z.object({
   bbox: z.array(z.number()).optional(),
 });
 type Update = z.infer<typeof Update>;
+const Polled = z.object({ updates: z.array(z.object({ version: z.number(), update: z.unknown() })) });
 
 const Detail = z.object({
   providers: z.array(z.object({ name: z.string(), roles: z.array(z.string()) })),
@@ -106,8 +107,9 @@ let session = "";
 let view: Listing | undefined;
 let pickedId = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
-let updatesInOrder = Promise.resolve();
-let stream: EventSource | undefined;
+let follows = 0;
+let applied = 0;
+let wake = () => {};
 const rows = new Map<string, HTMLButtonElement>();
 const pickHint = el("picked").textContent;
 
@@ -319,21 +321,35 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
   if (changes.length) el("picked").textContent = `The chat ${changes.join(", ")}.`;
 }
 
-function follow(events: string) {
-  stream?.close();
-  const current = (stream = new EventSource(events));
-  stream.onmessage = ({ data }) => {
-    let update: Update;
-    try {
-      update = Update.parse(JSON.parse(data));
-    } catch {
-      return;
+async function follow() {
+  const current = ++follows;
+  let reported = -1;
+  while (current === follows) {
+    if (!document.hidden) {
+      const seen = applied;
+      const result = await app.callServerTool({ name: "poll_view", arguments: { session, ...(seen !== reported && { seen }) } }).catch(() => null);
+      if (current !== follows) return;
+      const polled = result?.isError ? undefined : Polled.safeParse(result?.structuredContent).data;
+      el("following").hidden = !!polled;
+      if (result?.isError) return;
+      if (polled) reported = seen;
+      const fresh = polled?.updates.filter(({ version }) => version > applied) ?? [];
+      for (const { version, update } of fresh) {
+        const parsed = Update.safeParse(update);
+        if (parsed.success) await apply(parsed.data).catch(console.error);
+        else console.error(parsed.error);
+        if (current !== follows) return;
+        applied = version;
+      }
+      if (fresh.length) continue;
     }
-    updatesInOrder = updatesInOrder.then(() => (stream === current ? apply(update) : undefined)).catch(console.error);
-  };
-  stream.onopen = () => (el("following").hidden = true);
-  stream.onerror = () => (el("following").hidden = false);
+    await new Promise<void>((resolve) => {
+      wake = resolve;
+      setTimeout(resolve, 2_000);
+    });
+  }
 }
+document.addEventListener("visibilitychange", () => wake());
 
 const app = new App({ name: "stachat view", version: "0.0.0" });
 app.ontoolresult = (result) => {
@@ -343,8 +359,9 @@ app.ontoolresult = (result) => {
     return;
   }
   session = parsed.data.session;
+  applied = parsed.data.version;
   showList(parsed.data);
-  follow(parsed.data.events);
+  void follow();
   if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection, chose: true });
 };
 app.onerror = console.error;

@@ -14,9 +14,20 @@ import {
   readCatalogs,
   updateCatalogs,
 } from "./catalogs.ts";
-import { publish } from "./events.ts";
 import { previewFor } from "./preview.ts";
-import { NO_SESSION, readSelection, readSession, saveSelection, saveSession, startSession } from "./sessions.ts";
+import {
+  dropUpdate,
+  NO_SESSION,
+  readSelection,
+  readSession,
+  readUpdates,
+  saveSeen,
+  saveSelection,
+  saveSession,
+  saveUpdate,
+  seenBy,
+  startSession,
+} from "./sessions.ts";
 import { lineOf, overviewFacts, overviewOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
@@ -44,6 +55,7 @@ type Tool =
   | "describe_collection"
   | "preview_collection"
   | "list_collections"
+  | "poll_view"
   | "get_selection"
   | "list_catalogs"
   | "add_catalog"
@@ -64,7 +76,7 @@ const listing = <T extends { text: string; href: string; detail: unknown }>(cata
   collections: collections.map(({ text, href, detail, ...c }) => c),
 });
 
-export function createServer(eventsOrigin: string): McpServer {
+export function createServer(): McpServer {
   const server = new McpServer({ name: "stachat", version: "0.0.0" }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
@@ -147,7 +159,7 @@ export function createServer(eventsOrigin: string): McpServer {
           ...listing(catalog, read.collections),
           overview: overviewFacts(read.collections),
           ...(collection && { collection }),
-          events: `${eventsOrigin}/events?session=${session}`,
+          version: (await readUpdates(session)).version,
         },
       };
     },
@@ -184,20 +196,24 @@ export function createServer(eventsOrigin: string): McpServer {
         }
       }
       await saveSession(session, { catalog: catalog.url, collection: id });
-      let sent = 0;
-      try {
-        sent = await publish(session, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
-      } finally {
-        if (!sent) await saveSession(session, state);
-      }
-      if (!sent) {
+      const version = await saveUpdate(session, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
+      const seen = await seenBy(session, version);
+      if (seen === null) {
+        await saveSession(session, state);
+        await dropUpdate(session, version);
         return fail(
           "update_view",
           `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
         );
       }
-      const shown = [id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean);
-      return reply("update_view", `The view is on ${[catalog.title, ...shown].join(", ")}. Write one short sentence.`);
+      const shown = [catalog.title, id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
+      if (seen < version) {
+        return reply(
+          "update_view",
+          `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
+        );
+      }
+      return reply("update_view", `The view is on ${shown}. Write one short sentence.`);
     },
   );
 
@@ -298,6 +314,22 @@ export function createServer(eventsOrigin: string): McpServer {
     },
   );
 
+  registerAppTool(
+    server,
+    "poll_view",
+    {
+      title: "Poll for a view update",
+      description: "The session's recent update_view changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
+      inputSchema: { session: SESSION, seen: z.number().int().min(0).optional() },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session, seen }): Promise<CallToolResult> => {
+      if (!(await readSession(session))) return fail("poll_view", NO_SESSION);
+      if (seen !== undefined) await saveSeen(session, seen);
+      return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdates(session) };
+    },
+  );
+
   registerAppResource(server, "STAC catalog view", VIEW_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => {
     const html = await fs.readFile(VIEW_FILE, "utf-8").catch(() => {
       throw new Error(`The view is not built, ${VIEW_FILE} is missing. Run npm run build.`);
@@ -308,7 +340,7 @@ export function createServer(eventsOrigin: string): McpServer {
           uri: VIEW_URI,
           mimeType: RESOURCE_MIME_TYPE,
           text: html,
-          _meta: { ui: { csp: { connectDomains: [eventsOrigin], resourceDomains: ["https://server.arcgisonline.com", "https://openveda.cloud"] } } },
+          _meta: { ui: { csp: { resourceDomains: ["https://server.arcgisonline.com", "https://openveda.cloud"] } } },
         },
       ],
     };

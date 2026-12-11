@@ -47,7 +47,7 @@ globalThis.fetch = async () => Response.json({ stac_version: "1.0.0", title: "Ex
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-await Promise.all([createServer("http://localhost").connect(serverSide), client.connect(clientSide)]);
+await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult;
 const text = (r: CallToolResult) => (r.content[0] as { text: string }).text;
