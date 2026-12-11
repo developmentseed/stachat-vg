@@ -334,9 +334,8 @@ async function follow() {
   while (current === follows) {
     el("paused").hidden = !isIdle();
     if (document.hidden || isIdle()) {
-      if (!away) await poll({ seen: applied, away: true });
+      if (!away) away = !!(await poll({ seen: applied, away: true }));
       if (current !== follows) return;
-      away = true;
     } else {
       const seen = applied;
       const result = await poll(away || seen !== reported ? { seen } : {});

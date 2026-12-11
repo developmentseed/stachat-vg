@@ -16,6 +16,7 @@ import {
 } from "./catalogs.ts";
 import { previewFor } from "./preview.ts";
 import {
+  clearAway,
   dropUpdate,
   NO_SESSION,
   readSelection,
@@ -332,6 +333,7 @@ export function createServer(): McpServer {
     async ({ session, seen, away = false }): Promise<CallToolResult> => {
       if (!(await readSession(session))) return fail("poll_view", NO_SESSION);
       if (seen !== undefined) await saveSeen(session, { version: seen, away });
+      else await clearAway(session);
       return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdates(session) };
     },
   );

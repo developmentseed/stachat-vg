@@ -190,7 +190,11 @@ try {
   const asked = Date.now();
   assert.match(text(await update({ collection: "a" })), /^The view is paused or off screen\. It will show Other test, collection a once the user clicks it/, "a view that said it paused is not waited for");
   assert.ok(Date.now() - asked < 2_000, "so the reply comes at once");
-  await poll(session, 0);
+  await poll(session);
+  const afterPause = update({ collection: "a" });
+  await sleep(300);
+  await poll(session, (await poll(session)).version);
+  assert.match(text(await afterPause), /^The view is on Other test, collection a\./, "a poll from another view of the session ends the pause");
 
   const again = await call("open_view", { catalog: "local", session });
   assert.equal((again.structuredContent as { session: string }).session, session, "a second open_view keeps the chat's session");
