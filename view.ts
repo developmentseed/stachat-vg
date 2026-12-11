@@ -109,6 +109,7 @@ let pickedId = "";
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
 let follows = 0;
 let applied = 0;
+let active = Date.now();
 let wake = () => {};
 const rows = new Map<string, HTMLButtonElement>();
 const pickHint = el("picked").textContent;
@@ -321,18 +322,31 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
   if (changes.length) el("picked").textContent = `The chat ${changes.join(", ")}.`;
 }
 
+const IDLE_MS = 600_000;
+const isIdle = () => Date.now() - active > IDLE_MS;
+
 async function follow() {
   const current = ++follows;
   let reported = -1;
+  let away = false;
+  const poll = (args: { seen?: number; away?: boolean }) =>
+    app.callServerTool({ name: "poll_view", arguments: { session, ...args } }).catch(() => null);
   while (current === follows) {
-    if (!document.hidden) {
+    el("paused").hidden = !isIdle();
+    if (document.hidden || isIdle()) {
+      if (!away) away = !!(await poll({ seen: applied, away: true }));
+      if (current !== follows) return;
+    } else {
       const seen = applied;
-      const result = await app.callServerTool({ name: "poll_view", arguments: { session, ...(seen !== reported && { seen }) } }).catch(() => null);
+      const result = await poll(away || seen !== reported ? { seen } : {});
       if (current !== follows) return;
       const polled = result?.isError ? undefined : Polled.safeParse(result?.structuredContent).data;
       el("following").hidden = !!polled;
       if (result?.isError) return;
-      if (polled) reported = seen;
+      if (polled) {
+        reported = seen;
+        away = false;
+      }
       const fresh = polled?.updates.filter(({ version }) => version > applied) ?? [];
       for (const { version, update } of fresh) {
         const parsed = Update.safeParse(update);
@@ -340,6 +354,7 @@ async function follow() {
         else console.error(parsed.error);
         if (current !== follows) return;
         applied = version;
+        active = Date.now();
       }
       if (fresh.length) continue;
     }
@@ -349,7 +364,17 @@ async function follow() {
     });
   }
 }
-document.addEventListener("visibilitychange", () => wake());
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) active = Date.now();
+  wake();
+});
+for (const type of ["pointerdown", "pointermove", "keydown"]) {
+  document.addEventListener(type, () => {
+    const paused = isIdle();
+    active = Date.now();
+    if (paused) wake();
+  });
+}
 
 const app = new App({ name: "stachat view", version: "0.0.0" });
 app.ontoolresult = (result) => {
@@ -360,6 +385,7 @@ app.ontoolresult = (result) => {
   }
   session = parsed.data.session;
   applied = parsed.data.version;
+  active = Date.now();
   showList(parsed.data);
   void follow();
   if (parsed.data.collection) void apply({ catalog: parsed.data.catalog, collection: parsed.data.collection, chose: true });
