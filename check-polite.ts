@@ -51,8 +51,11 @@ const base = `http://127.0.0.1:${port}`;
 
 const sentAt: number[] = [];
 const realFetch = globalThis.fetch;
+let release!: () => void;
+const gate = new Promise<void>((resolve) => (release = resolve));
 globalThis.fetch = (input, init) => {
   if (String(input).startsWith(base)) sentAt.push(Date.now());
+  if (String(input).endsWith(".slow.invalid/")) return gate.then(() => new Response());
   if (String(input).endsWith(".invalid/")) return Promise.resolve(new Response());
   return realFetch(input, init);
 };
@@ -64,6 +67,12 @@ await request("http://one-more.invalid/");
 assert.equal(hostCount(), MAX_HOSTS, "an idle host is dropped past the cap");
 await request("http://host-0.invalid/");
 assert.ok(Date.now() - usedAgain >= 150, `the oldest host, used again, is not the one dropped, its next call went ${Date.now() - usedAgain} ms later`);
+
+const waiting = Array.from({ length: MAX_HOSTS }, (_, i) => request(`http://busy-${i}.slow.invalid/`));
+await request("http://extra.invalid/");
+assert.equal(hostCount(), MAX_HOSTS + 1, "no host with a call in flight is dropped, the cap gives way instead");
+release();
+await Promise.all(waiting);
 
 const paths = Array.from({ length: 10 }, (_, i) => `/item-${i}`);
 const begun = Date.now();
