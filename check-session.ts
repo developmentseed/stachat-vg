@@ -75,8 +75,14 @@ try {
   assert.match(session, /^[0-9a-f]{20}$/, "a session id is 80 random bits in 20 hex characters");
   assert.match(text(opened), new RegExp(`^session: ${session}\\nCopy this id exactly .*\\nThe view shows the summary and the 1 collections of Local test`), "the id stands on its own line");
   const miscopied = `${session.slice(0, 14)}${guess().slice(0, 8)}`;
-  const refused = await call("get_selection", { session: miscopied });
+  const logged: unknown[][] = [];
+  const consoleError = console.error;
+  console.error = (...line) => logged.push(line);
+  const refused = await call("get_selection", { session: miscopied }).finally(() => {
+    console.error = consoleError;
+  });
   assert.equal(refused.isError, true, "a right head with an invented, too long tail is refused");
+  assert.deepEqual(logged, [[`tool=get_selection failed model_chars=${text(refused).length}`]], "a failed call logs its tool and the length of its text, not the text");
   assert.match(text(refused), /20 characters.*Copy it exactly from the open_view result in this chat and call this tool again/, "and told to copy the id again");
   assert.equal((await fetch(`${eventsOrigin}/events?session=${miscopied}`)).status, 404, "the event stream wants the exact id");
   assert.equal((await call("get_selection", { session: guess() })).isError, true, "a well-formed guess does not get in");
