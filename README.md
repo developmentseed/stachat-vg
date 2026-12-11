@@ -17,6 +17,12 @@ npm run check        # tests and dead-code check
 npm run typecheck
 ```
 
+## Host
+
+Sessions live in files on the server's own disk, so a hosted server must run as exactly one copy that stays on. A platform that starts several short-lived copies loses them.
+
+Set `HOST` to `0.0.0.0`, `ALLOWED_HOSTS` to the public host name and `STACHAT_DATA_DIR` to a folder that outlives deploys. Build with `npm ci --include=dev` and `npm run build`, start with `node main.ts`. The server then answers at `https://<host>/mcp`.
+
 ## Connect a chat
 
 These screens move often, so each step list says when it was last checked.
@@ -25,7 +31,7 @@ These screens move often, so each step list says when it was last checked.
 
 Last checked 2026-12-03.
 
-Build and start the server as in [Run](#run), at a public `https` address, with `ALLOWED_HOSTS` set to its host name.
+Put the server at a public `https` address as in [Host](#host).
 
 1. Open "Browse plugins" and pick "Add custom connector"
 2. Enter a name and the address `https://<host>/mcp`
@@ -55,6 +61,7 @@ All optional, read from the environment.
 
 | Variable | Effect | Default |
 | --- | --- | --- |
+| `HOST` | Address the HTTP transport listens on | `127.0.0.1` |
 | `PORT` | Port of the HTTP transport | `3002` |
 | `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions, selections and view updates | source folder |
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>` | unset |
