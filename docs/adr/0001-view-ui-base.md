@@ -94,7 +94,7 @@ Cons:
 Pros:
 
 - No new dependency, bundle unchanged
-- Host style variables give each host's look and dark mode for free
+- Dark mode from the host's theme and `light-dark()`
 
 Cons:
 
@@ -106,7 +106,7 @@ Chosen option: "No library".
 
 The view:
 
-- Uses host style variables (`applyHostStyleVariables`, `@modelcontextprotocol/ext-apps`), neutral `light-dark()` fallbacks when a host sends none
+- Uses its own CSS variables with `light-dark()` values, following the host's light or dark theme (`applyDocumentTheme`). Variables are named like the host style variables but not taken from the host: their contrast and fonts are outside our control
 - Uses native elements (`button`, `details`, `input type="date"`), focus and contrast fixed by hand
 - Keeps Leaflet
 - Shows descriptions as plain text. Markdown, if added, sanitized first
@@ -119,8 +119,9 @@ Rationale:
 ## Consequences
 
 - Accessibility depends on review, not a library
-- Follows each host's look, no shared EO look
+- Follows each host's light or dark theme, not its palette or font. No shared EO look
 - Revisit when:
+  - Hosts publish style variables they keep accessible: apply them with `applyHostStyleVariables` (`@modelcontextprotocol/ext-apps`)
   - A widget native elements can't make accessible (swipe compare, date range, combobox): try React + React Aria
   - An independent geo-focused library meets the constraints. Closest today: EOxElements, once it escapes catalog text, takes a record as data and allows skipping fonts
   - A shared component kit for MCP views emerges

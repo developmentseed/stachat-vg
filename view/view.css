@@ -1,9 +1,25 @@
+/* Named like the host style variables, but the host's values are not applied: see docs/adr/0001-view-ui-base.md. */
+:root {
+  --color-background-primary: light-dark(#ffffff, #1a1a1a);
+  --color-background-secondary: light-dark(#f3f4f6, #2d2d2d);
+  --color-text-primary: light-dark(#1f2937, #f3f4f6);
+  --color-text-secondary: light-dark(#6b7280, #9ca3af);
+  --color-border-primary: light-dark(#d1d5db, #525252);
+  --color-ring-primary: light-dark(#2563eb, #60a5fa);
+  --font-sans: system-ui, sans-serif;
+  --font-weight-semibold: 600;
+  --border-radius-sm: 4px;
+  --border-radius-md: 8px;
+  --border-width-regular: 1px;
+  --selection: #d1242f;
+}
+
 body {
   margin: 0;
   padding: 12px;
-  font: 14px/1.4 system-ui, sans-serif;
-  background: Canvas;
-  color: CanvasText;
+  font: 14px/1.4 var(--font-sans);
+  background: var(--color-background-primary);
+  color: var(--color-text-primary);
 }
 
 h1 {
@@ -13,7 +29,7 @@ h1 {
 
 #overview {
   margin: -4px 0 8px;
-  color: GrayText;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 
@@ -26,23 +42,23 @@ h1 {
 
 #map {
   height: 100%;
-  border-radius: 8px;
+  border-radius: var(--border-radius-md);
 }
 
 #panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid color-mix(in srgb, GrayText 40%, transparent);
-  border-radius: 8px;
+  border: var(--border-width-regular) solid var(--color-border-primary);
+  border-radius: var(--border-radius-md);
 }
 
 #counts {
   margin: 0;
   padding: 8px 10px;
-  border-bottom: 1px solid color-mix(in srgb, GrayText 40%, transparent);
+  border-bottom: var(--border-width-regular) solid var(--color-border-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 #list {
@@ -62,7 +78,7 @@ h1 {
   margin: 2px 0;
   padding: 4px 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--border-radius-sm);
   background: none;
   color: inherit;
   font: inherit;
@@ -71,16 +87,20 @@ h1 {
 }
 
 #list button:hover {
-  background: color-mix(in srgb, Highlight 15%, transparent);
+  background: var(--color-background-secondary);
+}
+
+.selection {
+  stroke: var(--selection);
 }
 
 #list button[aria-pressed="true"] {
-  box-shadow: inset 3px 0 #d1242f;
+  box-shadow: inset 3px 0 var(--selection);
 }
 
 button:focus-visible,
 #detail:focus-visible {
-  outline: 2px solid Highlight;
+  outline: 2px solid var(--color-ring-primary);
   outline-offset: 1px;
 }
 
@@ -91,7 +111,7 @@ button:focus-visible,
 }
 
 #list span + span {
-  color: GrayText;
+  color: var(--color-text-secondary);
   font-size: 11px;
 }
 
@@ -132,7 +152,7 @@ button:focus-visible,
 
 #card dt,
 .hint {
-  color: GrayText;
+  color: var(--color-text-secondary);
 }
 
 #card dd {
@@ -143,8 +163,8 @@ button:focus-visible,
 #back,
 .links button {
   padding: 2px 8px;
-  border: 1px solid GrayText;
-  border-radius: 4px;
+  border: var(--border-width-regular) solid var(--color-border-primary);
+  border-radius: var(--border-radius-sm);
   background: none;
   color: inherit;
   font: inherit;
@@ -160,7 +180,7 @@ button:focus-visible,
 #picked,
 #following {
   margin: 8px 0 0;
-  color: GrayText;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 
