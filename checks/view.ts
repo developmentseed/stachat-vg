@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer } from "./server.ts";
+import { createServer } from "../server.ts";
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -13,7 +13,7 @@ const { tools } = await client.listTools();
 const uri = (tools.find((t) => t.name === "open_view")?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri;
 assert.ok(uri, "open_view names its view resource");
 
-if (existsSync(path.join(import.meta.dirname, "dist", "view.html"))) {
+if (existsSync(path.join(import.meta.dirname, "..", "dist", "view.html"))) {
   const [content] = (await client.readResource({ uri })).contents;
   assert.ok("text" in content && content.text.startsWith("<!DOCTYPE html>"), "the view resource is the built HTML");
   const csp = (content._meta?.ui as { csp?: { connectDomains?: string[]; resourceDomains?: string[] } }).csp;
