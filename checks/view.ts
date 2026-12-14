@@ -26,10 +26,11 @@ if (existsSync(path.join(import.meta.dirname, "..", "dist", "view.html"))) {
   const [content] = (await client.readResource({ uri })).contents;
   assert.ok("text" in content && content.text.startsWith("<!DOCTYPE html>"), "the view resource is the built HTML");
   assert.ok(content.text.includes(`${VEDA_TILER}/`), "the view draws tiles only from the tiler the server previews with");
+  assert.ok(!content.text.includes("--lightningcss-"), "the build keeps light-dark() native, its lowered form needs a CSS color-scheme the view does not set");
   const csp = (content._meta?.ui as { csp?: { connectDomains?: string[]; resourceDomains?: string[] } }).csp;
   assert.equal(csp?.connectDomains, undefined, "the view connects to no address, it reaches the server through the host");
   assert.ok(csp?.resourceDomains?.includes(new URL(VEDA_TILER).origin), "the view may load the tiler's tiles");
-  console.log("ok: no tool schema lists array items by position, open_view links the view, the view resource returns HTML that uses the server's tiler, may load its tiles and connects nowhere");
+  console.log("ok: no tool schema lists array items by position, open_view links the view, the view resource returns HTML that uses the server's tiler and native light-dark(), may load its tiles and connects nowhere");
 } else {
   await assert.rejects(client.readResource({ uri }), /npm run build/, "an unbuilt view fails with a hint");
   console.log("skipped the HTML read: the view is not built, run npm run build first");

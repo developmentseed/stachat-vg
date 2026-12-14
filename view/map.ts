@@ -17,7 +17,7 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
   .on("tileloadstart", flatTile)
   .addTo(map);
 new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
-const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { color: "#d1242f", weight: 3, fill: false, interactive: false });
+const outline = L.rectangle(L.latLngBounds([0, 0], [0, 0]), { className: "selection", weight: 3, fill: false, interactive: false });
 
 let tiles: L.TileLayer | undefined;
 
