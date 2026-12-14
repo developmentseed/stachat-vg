@@ -11,6 +11,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "checks/*.ts"],
-  "exclude": ["view.ts"]
+  "include": ["*.ts", "checks/*.ts"]
 }
