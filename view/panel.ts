@@ -1,0 +1,241 @@
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { boundsOf, clearTiles, hideOutline, showOutline, showTiles, showWorld } from "./map.ts";
+import { app, report, session } from "./host.ts";
+
+export const Listing = z.object({
+  catalog: z.object({ url: z.string(), title: z.string() }),
+  collections: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      bbox: z.array(z.number()).nullable(),
+      start: z.string().nullable(),
+      end: z.string().nullable(),
+    }),
+  ),
+  overview: z.object({
+    start: z.string().nullable(),
+    end: z.string().nullable(),
+    global: z.number(),
+    regional: z.number(),
+    unknown: z.number(),
+    words: z.array(z.tuple([z.string(), z.number()])),
+  }),
+});
+type Listing = z.infer<typeof Listing>;
+type Collection = Listing["collections"][number];
+
+const Detail = z.object({
+  providers: z.array(z.object({ name: z.string(), roles: z.array(z.string()) })),
+  license: z.string().nullable(),
+  keywords: z.array(z.string()),
+  cadence: z.string().nullable(),
+  resolution: z.string().nullable(),
+  measures: z.array(z.string()),
+  description: z.string(),
+  links: z.array(z.object({ label: z.string(), href: z.string() })),
+});
+const Preview = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    tiles: z.string(),
+    datetime: z.string(),
+    dates: z.array(z.string()),
+    span: z.array(z.string()).nullable(),
+    bounds: z.array(z.number()).nullable(),
+    dashed: z.boolean(),
+    range: z.array(z.number()).nullable(),
+    colormap: z.string().nullable(),
+    notes: z.array(z.string()),
+  }),
+  z.object({ available: z.literal(false), reason: z.string() }),
+]);
+const TILER = "https://openveda.cloud/api/raster/";
+
+export const el = (id: string) => document.getElementById(id) as HTMLElement;
+const node = (tag: string, text: string, className = "") => {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const button = (text: string, onClick: () => void) => {
+  const element = node("button", text) as HTMLButtonElement;
+  element.type = "button";
+  element.addEventListener("click", onClick);
+  return element;
+};
+const dates = (c: Collection) => (c.start ? `${c.start} to ${c.end ?? "now"}` : "No dates");
+const isWebUrl = (href: string) => {
+  try {
+    return ["http:", "https:"].includes(new URL(href).protocol);
+  } catch {
+    return false;
+  }
+};
+
+let previews = 0;
+export let wanted: { datetime?: string; bbox?: number[] } = {};
+export let view: Listing | undefined;
+export let pickedId = "";
+const rows = new Map<string, HTMLButtonElement>();
+const pickHint = el("picked").textContent;
+
+function facts(pairs: [string, string | null][]) {
+  const list = document.createElement("dl");
+  for (const [label, value] of pairs) if (value) list.append(node("dt", label), node("dd", value));
+  return list;
+}
+
+function showDetail(c: Collection, result: CallToolResult | null) {
+  const detail = Detail.safeParse(result?.structuredContent);
+  if (result?.isError || !detail.success) {
+    el("card").replaceChildren(facts([["Dates", dates(c)], ["Id", c.id]]), node("p", "Could not load the details.", "hint"));
+    return;
+  }
+  const d = detail.data;
+  const provider = d.providers.find((p) => p.roles.includes("producer")) ?? d.providers[0];
+  const links = node("p", "", "links");
+  links.append(...d.links.filter((l) => isWebUrl(l.href)).map((l) => button(l.label, () => void app.openLink({ url: l.href }))));
+  el("card").replaceChildren(
+    ...(provider ? [node("p", `By ${provider.name}`, "hint")] : []),
+    facts([
+      ["Dates", dates(c)],
+      ["Id", c.id],
+      ["Cadence", d.cadence],
+      ["Resolution", d.resolution],
+      ["License", d.license],
+      ["Measures", d.measures.join(", ") || null],
+    ]),
+    ...(d.keywords.length ? [node("p", d.keywords.join(" · "), "hint")] : []),
+    ...(d.description ? [node("p", d.description)] : []),
+    ...(links.childElementCount ? [links] : []),
+  );
+}
+
+function clearPreview() {
+  previews++;
+  clearTiles();
+  el("preview").replaceChildren();
+}
+
+const num = (n: number) => (Math.abs(n) >= 1e5 ? n.toExponential(1) : String(n));
+
+export async function preview(c: Collection) {
+  const refocus = el("preview").contains(document.activeElement);
+  clearPreview();
+  const asked = previews;
+  el("preview").replaceChildren(node("p", "Loading the map…", "hint"));
+  const result = await app.callServerTool({ name: "preview_collection", arguments: { session, id: c.id, ...wanted } }).catch(() => null);
+  if (asked !== previews) return;
+  const p = Preview.safeParse(result?.structuredContent).data;
+  if (!p?.available || !p.tiles.startsWith(TILER)) {
+    const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? "Could not load the map.");
+    return void el("preview").replaceChildren(node("p", why, "hint"));
+  }
+  const bounds = boundsOf(p.bounds);
+  showTiles(p.tiles, bounds);
+  if (bounds) showOutline(p.bounds, p.dashed, p.dashed && !wanted.bbox);
+  const day = document.createElement("input");
+  day.type = "date";
+  day.value = p.datetime;
+  const [first, last] = p.span ?? [p.dates[0], p.dates.at(-1)];
+  day.min = first ?? "";
+  day.max = last ?? "";
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  // Chromium fires change on every keystroke that leaves a valid date, so a typed year would redraw once per digit.
+  day.addEventListener("change", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!day.isConnected || !day.value) return;
+      wanted.datetime = day.value;
+      void preview(c);
+    }, 600);
+  });
+  const label = node("label", "Day ", "day");
+  label.append(day);
+  const parts: HTMLElement[] = [label];
+  if (p.colormap && p.range) {
+    const scale = document.createElement("img");
+    scale.src = `${TILER}colorMaps/${encodeURIComponent(p.colormap)}?format=png&width=160&height=8`;
+    scale.alt = `Colour scale ${p.colormap}`;
+    const legend = node("p", "", "legend");
+    legend.append(num(p.range[0]), scale, num(p.range[1]));
+    parts.push(legend);
+  }
+  el("preview").replaceChildren(...parts, ...p.notes.map((n) => node("p", n, "hint")));
+  if (refocus) day.focus();
+}
+
+export async function pick(c: Collection, byChat = false) {
+  if (!view) return;
+  pickedId = c.id;
+  for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
+  showOutline(c.bbox);
+  el("list").hidden = true;
+  el("detail").hidden = false;
+  el("card-title").textContent = c.title;
+  el("card").replaceChildren(node("p", "Loading details…", "hint"));
+  void app
+    .callServerTool({ name: "describe_collection", arguments: { session, id: c.id } })
+    .catch(() => null)
+    .then((result) => pickedId === c.id && showDetail(c, result));
+  void preview(c);
+  if (byChat) return;
+  el("detail").focus();
+  el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
+  const saved = await report(c.id);
+  if (pickedId !== c.id) return;
+  el("picked").textContent =
+    saved && !saved.isError
+      ? `Picked ${c.title}. The chat can see it now.`
+      : `Picked ${c.title}, but the chat cannot see it. Saving failed.`;
+}
+
+export function backToList() {
+  clearPreview();
+  hideOutline();
+  showWorld();
+  wanted = {};
+  rows.get(pickedId)?.setAttribute("aria-pressed", "false");
+  el("detail").hidden = true;
+  el("list").hidden = false;
+  pickedId = "";
+  el("picked").textContent = pickHint;
+}
+
+el("back").addEventListener("click", () => {
+  const row = rows.get(pickedId);
+  backToList();
+  row?.focus();
+  void report();
+});
+
+function row(c: Collection) {
+  const item = document.createElement("li");
+  const choose = button("", () => void pick(c));
+  choose.title = c.id;
+  choose.setAttribute("aria-pressed", "false");
+  choose.append(node("span", c.title), node("span", dates(c)));
+  rows.set(c.id, choose);
+  item.append(choose);
+  return item;
+}
+
+export function showList(listing: Listing) {
+  view = listing;
+  rows.clear();
+  backToList();
+  el("title").textContent = listing.catalog.title;
+  el("counts").textContent = `${listing.collections.length} collections`;
+  const { start, end, global, regional, unknown, words } = listing.overview;
+  el("overview").textContent = [
+    start ? `Dated ${start} to ${end ?? "now"}.` : "No dates.",
+    `${global} global, ${regional} regional${unknown ? `, ${unknown} with no area` : ""}.`,
+    words.length ? `Frequent title words: ${words.slice(0, 6).map(([w]) => w).join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
+}
