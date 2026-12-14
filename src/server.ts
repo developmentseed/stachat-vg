@@ -373,7 +373,7 @@ export function createServer(): McpServer {
       if (typeof read === "string") return fail("get_selection", read);
       const shown = read.collections.find((c) => c.id === state.collection);
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` Day ${state.datetime}.` : ""}`);
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` The view is on day ${state.datetime}.` : ""}`);
     },
   );
 

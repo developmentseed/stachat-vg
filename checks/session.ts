@@ -208,7 +208,7 @@ try {
   await picksView.next();
   await call("report_selection", { session: picks.session, collection: "b" });
   await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-04-01" });
-  assert.equal(text(await call("get_selection", { session: picks.session })), "In Other test, the view shows b: B. No dates. Area unknown. Day 2020-04-01.", "a day set in the view is part of the selection");
+  assert.equal(text(await call("get_selection", { session: picks.session })), "In Other test, the view shows b: B. No dates. Area unknown. The view is on day 2020-04-01.", "a day set in the view is part of the selection");
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
   assert.deepEqual(await picksView.next(), { catalog: otherCatalog.url, collection: "b", datetime: "2020-03-01" }, "and the view gets b with the chat's day");
   assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { state: State }).state.collection, "b", "a reopened view comes back on the user's pick");
