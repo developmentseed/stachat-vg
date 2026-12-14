@@ -154,7 +154,8 @@ try {
 
   const update = (args: Record<string, unknown>) => call("show_collection", { session, ...args });
   const list = (args: Record<string, unknown> = {}) => call("show_list", { session, ...args });
-  assert.match(text(await update({})), /Give what changes.+call show_list/);  assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
+  assert.match(text(await update({})), /Give what changes.+call show_list/);
+  assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
   assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}".+do not open more views`), "says when no view listens, once");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");

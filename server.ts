@@ -182,7 +182,7 @@ export function createServer(): McpServer {
       return {
         ...reply(
           "open_view",
-          `session: ${session}\nCopy this id exactly as session into every later tool call in this chat.\n${already ? "A view was already open in this chat, so call show_collection or show_list next time." : ""}The view shows the summary and the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection. Write one short sentence, not the summary. If the user sees no view, call search_collections without a query.`,
+          `session: ${session}\nCopy this id exactly as session into every later tool call in this chat.\n${already ? "A view was already open in this chat, so call show_collection or show_list next time. " : ""}The view shows the summary and the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection. Write one short sentence, not the summary. If the user sees no view, call search_collections without a query.`,
         ),
         structuredContent: {
           session,
