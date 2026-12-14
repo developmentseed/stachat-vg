@@ -8,6 +8,7 @@ assert.equal(cornersOf([0, -100, 10, 0]), undefined, "a latitude past the pole i
 assert.equal(cornersOf([0, 10, 10, 0]), undefined, "south past north is not drawn");
 assert.equal(cornersOf([190, 0, 10, 10]), undefined, "a longitude past 180 is not drawn");
 assert.equal(cornersOf([5, 0, 5, 10]), undefined, "a bbox with no width is not drawn");
+assert.equal(cornersOf([180, 0, -180, 10]), undefined, "a bbox with no width at the antimeridian is not drawn");
 assert.equal(cornersOf([NaN, 0, 10, 10]), undefined, "a non-number is not drawn");
 assert.equal(cornersOf([0, 0, 10]), undefined, "a short bbox is not drawn");
 assert.equal(cornersOf([0, 0, 0, 10, 10, 100]), undefined, "a 3D bbox is not drawn");
