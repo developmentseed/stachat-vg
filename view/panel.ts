@@ -174,8 +174,8 @@ export async function pick(c: Collection, byChat = false) {
   pickedId = c.id;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
   showOutline(c.bbox);
-  el("list").hidden = true;
-  el("detail").hidden = false;
+  el("list").hidden = el("counts").hidden = true;
+  el("detail").hidden = el("back").hidden = false;
   el("card-title").textContent = c.title;
   el("card").replaceChildren(node("p", "Loading details…", "hint"));
   void app
@@ -200,8 +200,8 @@ export function backToList() {
   showWorld();
   wanted = {};
   rows.get(pickedId)?.setAttribute("aria-pressed", "false");
-  el("detail").hidden = true;
-  el("list").hidden = false;
+  el("detail").hidden = el("back").hidden = true;
+  el("list").hidden = el("counts").hidden = false;
   pickedId = "";
   el("picked").textContent = pickHint;
 }
@@ -211,6 +211,9 @@ el("back").addEventListener("click", () => {
   backToList();
   row?.focus();
   void report();
+});
+el("panel").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !el("back").hidden) el("back").click();
 });
 
 function row(c: Collection) {
