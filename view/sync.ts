@@ -11,16 +11,15 @@ const State = z.object({
   bbox: z.array(z.number()).optional(),
   version: z.number(),
 });
-type State = z.infer<typeof State>;
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-true satisfies Same<State, ViewState>;
+true satisfies Same<z.infer<typeof State>, ViewState>;
 export const ViewData = Listing.extend({ session: z.string(), state: State });
 
 let follows = 0;
 let applied = 0;
 let wake = () => {};
 
-async function apply(state: State) {
+async function apply(state: ViewState) {
   let shown = view;
   if (!shown) return;
   const switched = state.catalog !== shown.catalog.url;
