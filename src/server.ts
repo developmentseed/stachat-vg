@@ -61,8 +61,13 @@ function fail(tool: Tool, text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-async function send(tool: "show_collection" | "show_list", session: string, catalog: Catalog, change: Change): Promise<CallToolResult> {
-  const { collection, version } = await changeSession(session, { ...change, catalog: catalog.url });
+const previewIn = (catalog: Catalog, href: string, id: string, datetime?: string, bbox?: number[]) =>
+  previewFor(catalog.url, href, id, datetime, bbox, { fromFile: catalog.url !== DEFAULT_CATALOG.url });
+
+async function send(tool: "show_collection" | "show_list", session: string, catalog: Catalog, change: Change, href?: string): Promise<CallToolResult> {
+  const state = await changeSession(session, { ...change, catalog: catalog.url });
+  const { collection, version } = state;
+  const drawing = href && collection ? previewIn(catalog, href, collection, state.datetime, state.bbox) : undefined;
   const seen = await seenBy(session, version);
   if (seen === null) {
     return fail(
@@ -70,15 +75,18 @@ async function send(tool: "show_collection" | "show_list", session: string, cata
       `No view in this chat is listening. Call open_view once with session "${session}", it opens on this change. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
     );
   }
-  const { datetime, bbox } = change;
+  const preview = await drawing;
+  const { bbox } = change;
+  const datetime = preview?.available ? preview.datetime : change.datetime;
+  const notes = (preview?.available ? preview.notes : preview ? [preview.reason] : []).map((n) => ` ${n}`).join("");
   const shown = [catalog.title, collection ? `collection ${collection}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
   if (seen < version) {
     return reply(
       tool,
-      `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
+      `The view has not picked this up yet. It will show ${shown} as soon as it is on screen.${notes} If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
     );
   }
-  return reply(tool, `The view is on ${shown}. Write one short sentence.`);
+  return reply(tool, `The view is on ${shown}.${notes} Write one short sentence.`);
 }
 
 const listing = <T extends { text: string; href: string; detail: unknown }>(catalog: Catalog, collections: T[]) => ({
@@ -195,14 +203,15 @@ export function createServer(): McpServer {
       if (!id) return fail("show_collection", "No collection is shown in the view. Give the collection with the day or area.");
       const catalog = await findCatalog(state.catalog);
       if (typeof catalog === "string") return fail("show_collection", catalog);
+      const read = collection || datetime ? await summaryOf(catalog) : null;
       if (collection) {
-        const read = await summaryOf(catalog);
         if (typeof read === "string") return fail("show_collection", read);
-        if (!read.collections.some((c) => c.id === collection)) {
-          return fail("show_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
+        if (!read?.collections.some((c) => c.id === collection)) {
+          return fail("show_collection", read?.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
-      return send("show_collection", session, catalog, { collection, datetime, bbox });
+      const href = datetime && typeof read !== "string" ? read?.collections.find((c) => c.id === id)?.href : undefined;
+      return send("show_collection", session, catalog, { collection, datetime, bbox }, href);
     },
   );
 
@@ -295,7 +304,7 @@ export function createServer(): McpServer {
       if (typeof read === "string") return fail("preview_collection", read);
       const href = read.collections.find((c) => c.id === id)?.href;
       if (!href) return fail("preview_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      const preview = await previewFor(catalog.url, href, id, datetime, bbox, { fromFile: catalog.url !== DEFAULT_CATALOG.url });
+      const preview = await previewIn(catalog, href, id, datetime, bbox);
       const text = preview.available ? [`${id} drawn for ${preview.datetime}.`, ...preview.notes].join(" ") : preview.reason;
       return { ...reply("preview_collection", text), structuredContent: preview };
     },
