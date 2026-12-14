@@ -172,6 +172,11 @@ try {
   assert.deepEqual(listed.overview, overview, "with its summary, so the summary follows a catalog switch");
   assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
   assert.match(text(await call("list_collections", { session: guess() })), /Copy it exactly from the open_view result/);
+  assert.match(text(await update({ catalog: "local", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./, "the current catalog with a day keeps the collection");
+  await view.next();
+  assert.match(text(await update({ catalog: "local" })), /^The view is on Local test, its list of collections\./, "the current catalog alone goes back to its list");
+  assert.deepEqual(await view.next(), { catalog: local }, "and clears the collection");
+  assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
   await update({ catalog: "other" });
   assert.deepEqual(await view.next(), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
