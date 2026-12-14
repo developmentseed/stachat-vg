@@ -6,14 +6,14 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const stdio = new Client({ name: "check", version: "0.0.0" });
-await stdio.connect(new StdioClientTransport({ command: process.execPath, args: ["main.ts", "--stdio"] }));
+await stdio.connect(new StdioClientTransport({ command: process.execPath, args: ["src/main.ts", "--stdio"] }));
 assert.equal(stdio.getServerVersion()?.name, "stachat", "stdio transport answers");
 await stdio.close();
 
 const port = 3992;
 
 async function served(env: Record<string, string>, check: () => Promise<void>) {
-  const server = spawn(process.execPath, ["main.ts"], { env: { ...process.env, ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
+  const server = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
   try {
     await new Promise<void>((resolve, reject) => {
       server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve());

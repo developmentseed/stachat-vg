@@ -9,9 +9,9 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
-const { updateCatalogs } = await import("../catalogs.ts");
-const { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } = await import("../summaries.ts");
-const { createServer } = await import("../server.ts");
+const { updateCatalogs } = await import("../src/catalogs.ts");
+const { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } = await import("../src/summaries.ts");
+const { createServer } = await import("../src/server.ts");
 const detail = toDetail({}, "");
 
 assert.equal(

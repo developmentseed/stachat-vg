@@ -41,7 +41,7 @@ Put the server at a public `https` address as in [Host](#host).
 ### Claude Desktop, local server
 
 1. Build as in [Run](#run)
-2. Open Settings, Developer, "Edit Config", and add the entry below with the full path to `main.ts`
+2. Open Settings, Developer, "Edit Config", and add the entry below with the full path to `src/main.ts`
 3. Quit and reopen the app
 
 ```json
@@ -49,7 +49,7 @@ Put the server at a public `https` address as in [Host](#host).
   "mcpServers": {
     "stachat": {
       "command": "node",
-      "args": ["/full/path/to/stachat/main.ts", "--stdio"]
+      "args": ["/full/path/to/stachat/src/main.ts", "--stdio"]
     }
   }
 }

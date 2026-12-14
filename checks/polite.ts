@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { MAX_HOSTS, hostCount, mapLimit, request, retryDelay } from "../request.ts";
+import { MAX_HOSTS, hostCount, mapLimit, request, retryDelay } from "../src/request.ts";
 
 const now = Date.parse("2026-11-27T12:00:00Z");
 assert.equal(retryDelay("2", 0, now), 2000);

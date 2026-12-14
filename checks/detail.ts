@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { toDetail } from "../summaries.ts";
+import { toDetail } from "../src/summaries.ts";
 
 const base = "https://catalog.example/collections/no2";
 

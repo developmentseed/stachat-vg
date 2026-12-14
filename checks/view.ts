@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer } from "../server.ts";
+import { createServer } from "../src/server.ts";
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

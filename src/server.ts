@@ -39,7 +39,7 @@ If a tool says the session is unknown or expired, do what its reply says.
 Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
 
 const VIEW_URI = "ui://stachat/view.html";
-const VIEW_FILE = fileURLToPath(new URL("dist/view.html", import.meta.url));
+const VIEW_FILE = fileURLToPath(new URL("../dist/view.html", import.meta.url));
 
 const SESSION = z.string().max(100).describe("Session id from the open_view result, 20 characters, copied exactly");
 // Not z.tuple: its JSON Schema has `prefixItems` and no `items`, which the Claude API rejects.

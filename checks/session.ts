@@ -11,9 +11,9 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const parentDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 const dataDir = path.join(parentDir, "not-created-yet");
 process.env.STACHAT_DATA_DIR = dataDir;
-const { updateCatalogs } = await import("../catalogs.ts");
-const { createServer } = await import("../server.ts");
-const { SLOW_DOWN } = await import("../summaries.ts");
+const { updateCatalogs } = await import("../src/catalogs.ts");
+const { createServer } = await import("../src/server.ts");
+const { SLOW_DOWN } = await import("../src/summaries.ts");
 
 const collection = (id: string) => ({ type: "Collection", id, title: id.toUpperCase(), description: `${id} data`, links: [] });
 const routes: Record<string, unknown> = {
