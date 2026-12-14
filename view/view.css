@@ -174,7 +174,6 @@ button:focus-visible,
 :root[data-display-mode="fullscreen"] #explorer {
   flex: 1;
   min-height: 0;
-  height: auto;
 }
 
 @media (max-width: 560px) {
