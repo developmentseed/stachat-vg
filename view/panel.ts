@@ -151,6 +151,7 @@ export async function preview(c: Collection) {
       if (!day.isConnected || !day.value) return;
       wanted.datetime = day.value;
       void preview(c);
+      void report(c.id, day.value);
     }, 600);
   });
   const label = node("label", "Day ", "day");

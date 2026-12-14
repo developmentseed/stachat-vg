@@ -41,22 +41,24 @@ const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult;
-const poll = async (session: string, seen?: number) =>
-  (await call("poll_view", { session, seen })).structuredContent as { version: number; updates: { version: number; update: unknown }[] };
+type State = { catalog: string; collection?: string; datetime?: string; bbox?: number[]; version: number };
+const poll = async (session: string, seen?: number) => (await call("poll_view", { session, seen })).structuredContent as State;
+const unversioned = ({ version, ...rest }: State) => rest;
 
 function follow(session: string) {
   let applied = 0;
-  const updates: unknown[] = [];
+  let latest: State | undefined;
   const polling = setInterval(async () => {
-    for (const { version, update } of (await poll(session, applied)).updates) {
-      if (version <= applied) continue;
-      applied = version;
-      updates.push(update);
-    }
+    const state = await poll(session, applied);
+    if (state.version <= applied) return;
+    applied = state.version;
+    latest = state;
   }, 50);
   const next = async () => {
-    while (!updates.length) await sleep(20);
-    return updates.shift();
+    while (!latest) await sleep(20);
+    const state = latest;
+    latest = undefined;
+    return unversioned(state);
   };
   return { next, close: () => clearInterval(polling) };
 }
@@ -101,14 +103,14 @@ try {
       catalog: local,
       collections: [{ id: "burn", title: "BURN", bbox: null, start: null, end: null }],
       overview,
-      version: 0,
+      state: { catalog: local.url, version: 1 },
     },
-    "lists the catalog's collections and its summary with nothing picked, and no update to apply yet",
+    "lists the catalog's collections and its summary with the view state, nothing picked",
   );
 
   assert.match(text(await call("get_selection", { session })), /Nothing selected yet/);
   await call("report_selection", { session, collection: "burn" });
-  assert.equal(text(await call("get_selection", { session })), "In Local test, the user picked burn: BURN. No dates. Area unknown.");
+  assert.equal(text(await call("get_selection", { session })), "In Local test, the view shows burn: BURN. No dates. Area unknown.");
   assert.match(text(await call("report_selection", { session, collection: "../catalog.json" })), /has no collection/, "the view picks only collections of the session's catalog");
   const quick = await Promise.all([0, 1, 2].map(() => call("report_selection", { session, collection: "burn" })));
   assert.ok(quick.every((r) => !r.isError), "quick picks in one process all save");
@@ -156,41 +158,41 @@ try {
   const list = (args: Record<string, unknown> = {}) => call("show_list", { session, ...args });
   assert.match(text(await update({})), /Give what changes.+call show_list/);
   assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
-  assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}".+do not open more views`), "says when no view listens, once");
-  assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
+  assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}", it opens on this change\\..+do not open more views`), "says when no view listens, once");
+  assert.match(text(await call("get_selection", { session })), /the view shows burn/, "the change stays in the state for a view that opens later");
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
-  assert.deepEqual((await poll(session)).updates, [], "a refused update is not left for a view that opens later");
   const view = follow(session);
   assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
-  assert.deepEqual(await view.next(), { catalog: local, collection: "burn", chose: true, datetime: "2020-03-01" }, "a named collection is marked as the chat's pick");
+  assert.deepEqual(await view.next(), { catalog: local.url, collection: "burn", datetime: "2020-03-01" }, "the view gets the whole state");
   await update({ bbox: [-10, 35, 30, 60] });
-  assert.deepEqual(await view.next(), { catalog: local, collection: "burn", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection");
-  const reopened = (await call("open_view", { session })).structuredContent as { session: string; catalog: unknown; collection?: string; version: number };
-  assert.deepEqual([reopened.session, reopened.catalog, reopened.collection], [session, local, "burn"], "a reopened view keeps the session's catalog and collection");
-  assert.equal(reopened.version, (await poll(session)).version, "and starts from the latest update");
+  assert.deepEqual(await view.next(), { catalog: local.url, collection: "burn", datetime: "2020-03-01", bbox: [-10, 35, 30, 60] }, "an area alone keeps the collection and day");
+  const reopened = (await call("open_view", { session })).structuredContent as { session: string; catalog: unknown; state: State };
+  assert.deepEqual([reopened.session, reopened.catalog, unversioned(reopened.state)], [session, local, { catalog: local.url, collection: "burn", datetime: "2020-03-01", bbox: [-10, 35, 30, 60] }], "a reopened view keeps the session's state");
+  assert.equal(reopened.state.version, (await poll(session)).version, "at its latest version");
   const listed = (await call("list_collections", { session })).structuredContent as { catalog: unknown; collections: Record<string, unknown>[]; overview: unknown };
   assert.deepEqual(listed.catalog, local, "the view lists the session's catalog");
   assert.deepEqual(listed.overview, overview, "with its summary, so the summary follows a catalog switch");
   assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
   assert.match(text(await call("list_collections", { session: guess() })), /Copy it exactly from the open_view result/);
   assert.match(text(await list()), /^The view is on Local test, its list of collections\./, "show_list goes back to the list of the current catalog");
-  assert.deepEqual(await view.next(), { catalog: local }, "and clears the collection");
+  assert.deepEqual(await view.next(), { catalog: local.url }, "and clears the collection, day and area");
+  assert.match(text(await call("get_selection", { session })), /Nothing selected yet/, "so nothing is selected after show_list");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
   assert.match(text(await list({ catalog: "nope" })), /"nope" is not a saved catalog/, "an unknown catalog is refused");
   await list({ catalog: "other" });
-  assert.deepEqual(await view.next(), { catalog: otherCatalog }, "a catalog switch clears the collection");
+  assert.deepEqual(await view.next(), { catalog: otherCatalog.url }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
-  await Promise.all([update({ collection: "a" }), update({ collection: "b" })]);
-  const together = [await view.next(), await view.next()] as { collection: string }[];
-  assert.deepEqual(together.map((u) => u.collection).sort(), ["a", "b"], "updates sent together both reach the view");
+  const together = await Promise.all([update({ collection: "a" }), update({ collection: "b" })]);
+  assert.ok(together.every((r) => /^The view is on Other test/.test(text(r))), "changes sent together are both seen by the view");
+  assert.ok(["a", "b"].includes((await view.next()).collection ?? ""), "which ends on one of them");
   view.close();
   assert.match(
     text(await update({ collection: "a" })),
     new RegExp(`^The view has not picked this up yet\\. It will show Other test, collection a as soon as it is on screen\\. If the user says the view is gone, call open_view once with session "${session}"`),
     "a view that stopped polling gets the update later",
   );
-  assert.deepEqual((await poll(session)).updates.at(-1)?.update, { catalog: otherCatalog, collection: "a", chose: true }, "so the update stays saved");
-  assert.equal(((await call("open_view", { session })).structuredContent as { collection?: string }).collection, "a", "and so does the session's collection");
+  assert.deepEqual(unversioned(await poll(session)), { catalog: otherCatalog.url, collection: "a" }, "so the state keeps it");
+  assert.equal(((await call("open_view", { session })).structuredContent as { state: State }).state.collection, "a", "and a reopened view opens on it");
 
   const again = await call("open_view", { catalog: "local", session });
   assert.equal((again.structuredContent as { session: string }).session, session, "a second open_view keeps the chat's session");
@@ -205,9 +207,11 @@ try {
   await call("show_collection", { session: picks.session, collection: "a" });
   await picksView.next();
   await call("report_selection", { session: picks.session, collection: "b" });
+  await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-04-01" });
+  assert.equal(text(await call("get_selection", { session: picks.session })), "In Other test, the view shows b: B. No dates. Area unknown. The view is on day 2020-04-01.", "a day set in the view is part of the selection");
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
-  assert.deepEqual(await picksView.next(), { catalog: otherCatalog, collection: "b", datetime: "2020-03-01" }, "and the view is not told to pick again");
-  assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { collection?: string }).collection, "b", "a reopened view comes back on the user's pick");
+  assert.deepEqual(await picksView.next(), { catalog: otherCatalog.url, collection: "b", datetime: "2020-03-01" }, "and the view gets b with the chat's day");
+  assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { state: State }).state.collection, "b", "a reopened view comes back on the user's pick");
   await call("report_selection", { session: picks.session });
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
   picksView.close();
@@ -223,12 +227,11 @@ try {
   assert.match(text(await call("get_selection", { session })), /Copy it exactly from the open_view result/, "an idle session expires");
   await open();
   await assert.rejects(fs.stat(sessionFile(session)), "the next open_view removes expired sessions");
-  await assert.rejects(fs.stat(path.join(dataDir, `.selection-${session}.txt`)), "and their selection");
-  await assert.rejects(fs.stat(path.join(dataDir, `.update-${session}.json`)), "and their update");
+  await assert.rejects(fs.stat(path.join(dataDir, `.seen-${session}.txt`)), "and what their view saw");
 } finally {
   await client.close();
   server.close();
   await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored as the session's collection and read, session's catalog searched, collection card described, show_collection and show_list sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored in the session's view state and read, session's catalog searched, collection card described, show_collection and show_list written to the view state and seen by the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");

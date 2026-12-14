@@ -4,20 +4,14 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import PQueue from "p-queue";
 import { DATA_DIR, replaceFile } from "./catalogs.ts";
-
-export interface Session {
-  catalog: string;
-  collection?: string;
-}
+import { type Change, merge, type ViewState } from "./state.ts";
 
 const SESSION_ID = /^[0-9a-f]{20}$/;
 const SESSION_IDLE_MS = 24 * 3_600_000;
 const MAX_SESSIONS = 1000;
 const sessionFile = (session: string) => path.join(DATA_DIR, `.session-${session}.json`);
-const selectionFile = (session: string) => path.join(DATA_DIR, `.selection-${session}.txt`);
-const updateFile = (session: string) => path.join(DATA_DIR, `.update-${session}.json`);
 const seenFile = (session: string) => path.join(DATA_DIR, `.seen-${session}.txt`);
-const filesOf = (session: string) => [sessionFile(session), selectionFile(session), updateFile(session), seenFile(session)];
+const filesOf = (session: string) => [sessionFile(session), seenFile(session)];
 const lastUsed = (file: string) =>
   fs.stat(file).then(
     (stat) => stat.mtimeMs,
@@ -40,48 +34,28 @@ async function makeRoom(maxSessions: number) {
 export async function startSession(catalog: string, maxSessions = MAX_SESSIONS): Promise<string> {
   await makeRoom(maxSessions);
   const session = randomBytes(10).toString("hex");
-  await saveSession(session, { catalog });
+  await replaceFile(sessionFile(session), JSON.stringify({ catalog, version: 0 }));
   return session;
 }
 
-export async function readSession(session: string): Promise<Session | null> {
+const readState = (session: string): Promise<ViewState> =>
+  fs.readFile(sessionFile(session), "utf-8").then((text) => ({ version: 0, ...JSON.parse(text) }));
+
+export async function readSession(session: string): Promise<ViewState | null> {
   if (!SESSION_ID.test(session) || (await isExpired(sessionFile(session)))) return null;
   const now = new Date();
   await fs.utimes(sessionFile(session), now, now).catch(() => {});
-  return fs.readFile(sessionFile(session), "utf-8").then(JSON.parse, () => null);
+  return readState(session).catch(() => null);
 }
-
-export const saveSession = (session: string, state: Session) => replaceFile(sessionFile(session), JSON.stringify(state));
-export const saveSelection = (session: string, text: string) => replaceFile(selectionFile(session), text);
-export const readSelection = (session: string) => fs.readFile(selectionFile(session), "utf-8").catch(() => "");
-
-type Updates = { version: number; updates: { version: number; update: unknown }[] };
-
-const MAX_UPDATES = 20;
-
-export const readUpdates = (session: string): Promise<Updates> =>
-  fs
-    .readFile(updateFile(session), "utf-8")
-    .then(JSON.parse)
-    .catch(() => ({ version: 0, updates: [] }));
 
 const writes = new PQueue({ concurrency: 1 });
 
-const changeUpdates = (session: string, change: (saved: Updates) => Updates): Promise<number> =>
+export const changeSession = (session: string, change: Change): Promise<ViewState> =>
   writes.add(async () => {
-    const next = change(await readUpdates(session));
-    await replaceFile(updateFile(session), JSON.stringify(next));
-    return next.version;
+    const next = merge(await readState(session), change);
+    await replaceFile(sessionFile(session), JSON.stringify(next));
+    return next;
   });
-
-export const saveUpdate = (session: string, update: unknown) =>
-  changeUpdates(session, ({ version, updates }) => ({
-    version: version + 1,
-    updates: [...updates, { version: version + 1, update }].slice(-MAX_UPDATES),
-  }));
-
-export const dropUpdate = (session: string, dropped: number) =>
-  changeUpdates(session, ({ version, updates }) => ({ version, updates: updates.filter((u) => u.version !== dropped) }));
 
 export const saveSeen = (session: string, version: number) => replaceFile(seenFile(session), String(version));
 
