@@ -21,7 +21,7 @@ npm run typecheck
 
 Sessions live in files on the server's own disk, so a hosted server must run as exactly one copy that stays on. A platform that starts several short-lived copies loses them.
 
-Set `HOST` to `0.0.0.0`, `ALLOWED_HOSTS` to the public host name and `STACHAT_DATA_DIR` to a folder that outlives deploys. Build with `npm ci --include=dev` and `npm run build`, start with `node main.ts`. The server then answers at `https://<host>/mcp`.
+Set `HOST` to `0.0.0.0`, `ALLOWED_HOSTS` to the public host name and `STACHAT_DATA_DIR` to a folder that outlives deploys. Build with `npm ci --include=dev` and `npm run build`, start with `npm run serve`. The server speaks plain HTTP, so the platform must put `https` in front of it. It then answers at `https://<host>/mcp`.
 
 ## Connect a chat
 
