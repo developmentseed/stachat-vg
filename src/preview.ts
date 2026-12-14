@@ -54,11 +54,14 @@ const dateOf = (value: unknown) => {
   return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
 };
 
+const itemDays = (item: unknown) => {
+  const props = field(item, "properties");
+  const at = dateOf(field(props, "datetime"));
+  return [dateOf(field(props, "start_datetime")) ?? at, dateOf(field(props, "end_datetime")) ?? at];
+};
+
 export function periodicDay(wanted: string | undefined, lastItem: unknown, [from, to]: [string, string]): string {
-  const props = field(lastItem, "properties");
-  const at = field(props, "datetime");
-  const start = dateOf(field(props, "start_datetime")) ?? dateOf(at);
-  const end = dateOf(field(props, "end_datetime")) ?? dateOf(at);
+  const [start, end] = itemDays(lastItem);
   if (!wanted) return start ?? to;
   if (!start || !end) return wanted < from ? from : wanted > to ? to : wanted;
   return start <= wanted && wanted <= end ? wanted : start;
@@ -199,18 +202,20 @@ async function readPreview(
   const [from, to] = list(list(field(field(record.extent, "temporal"), "interval"))[0]).map(dateOf);
   const span: [string, string] | null =
     record["dashboard:is_periodic"] !== false && from ? [from, to ?? new Date().toISOString().slice(0, 10)] : null;
-  const onOrBefore = span && datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
+  const onOrBefore = datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
   const before = onOrBefore ? await firstItem(record, href, get, onOrBefore) : undefined;
   const item = before ? before : await firstItem(record, href, get, {});
   const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...(before ? onOrBefore : null) }) : undefined;
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: TRY_LATER };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
+  const [start, end] = itemDays(item);
+  const covered = !span && !!datetime && !!start && !!end && start <= datetime && datetime <= end;
   const drawn = span
     ? periodicDay(datetime, datetime ? before : item, span)
-    : listed.length
-      ? nearestDay(listed as [string, ...string[]], datetime ?? (listed.at(-1) as string))
-      : datetime;
+    : covered || !listed.length
+      ? datetime
+      : nearestDay(listed as [string, ...string[]], datetime ?? (listed.at(-1) as string));
   const collectionBox = corners(list(field(field(record.extent, "spatial"), "bbox"))[0]);
   const itemBox = corners(field(item, "bbox"));
   const searchable = !!linkTo(record, "items", href);
@@ -253,6 +258,7 @@ async function readPreview(
   const dashed = !!collectionBox && !!itemBox && !contains(widened(collectionBox), itemBox);
   const notes = [
     dayNote(datetime, drawn),
+    covered && start !== end && `The map shows item ${plain(field(item, "id"), 100) || "unnamed"}, which covers ${start} to ${end}.`,
     dashed && "The catalog's area for this collection does not hold its items, so the map uses the first item's area, shown dashed.",
     ...areaNote,
   ].filter((n) => typeof n === "string");
@@ -260,7 +266,7 @@ async function readPreview(
     available: true,
     tiles: `${tiler}/collections/${encodeURIComponent(id)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
     datetime: drawn,
-    dates: span ? [] : listed,
+    dates: span ? [] : [...new Set([...listed, ...(start && end ? [start, end] : [])])].sort(),
     span: span && [span[0], drawn > span[1] ? drawn : span[1]],
     bounds: dashed ? itemBox : collectionBox,
     dashed,
