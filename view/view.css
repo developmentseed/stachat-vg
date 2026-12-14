@@ -164,10 +164,35 @@ button:focus-visible,
   font-size: 12px;
 }
 
+:root[data-display-mode="fullscreen"] body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+:root[data-display-mode="fullscreen"] #explorer {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
 @media (max-width: 560px) {
   #explorer {
-    grid-template-columns: 1fr;
-    grid-template-rows: 300px 300px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 300px auto;
     height: auto;
+  }
+
+  #list {
+    max-height: 300px;
+  }
+
+  :root[data-display-mode="fullscreen"] #explorer {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  :root[data-display-mode="fullscreen"] #list {
+    max-height: none;
   }
 }

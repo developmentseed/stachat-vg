@@ -1,3 +1,4 @@
+import { applyDocumentTheme } from "@modelcontextprotocol/ext-apps";
 import { app } from "./host.ts";
 import { el } from "./panel.ts";
 import { start, ViewData } from "./sync.ts";
@@ -12,4 +13,10 @@ app.ontoolresult = (result) => {
   start(parsed.data);
 };
 app.onerror = console.error;
-void app.connect();
+const fitHost = () => {
+  const { theme, displayMode } = app.getHostContext() ?? {};
+  if (theme) applyDocumentTheme(theme);
+  if (displayMode) document.documentElement.dataset.displayMode = displayMode;
+};
+app.addEventListener("hostcontextchanged", fitHost);
+void app.connect().then(fitHost);
