@@ -1,7 +1,4 @@
 node_modules
 dist
-.catalogs.json
-.summary-index.json
-.session-*
-.selection-*
+data
 .check-*
