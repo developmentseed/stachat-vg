@@ -29,6 +29,13 @@ h1 {
   border-radius: 8px;
 }
 
+/* At a fractional page zoom neighbouring tiles overlap or leave gaps, and Leaflet's plus-lighter turns the overlap white, so tiles overlap a pixel with normal blending: https://github.com/Leaflet/Leaflet/issues/3575 */
+.leaflet-container img.leaflet-tile {
+  width: 257px !important;
+  height: 257px !important;
+  mix-blend-mode: normal;
+}
+
 #panel {
   display: flex;
   flex-direction: column;
