@@ -1,22 +1,34 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+const dataDir = mkdtempSync(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
+process.env.STACHAT_DATA_DIR = dataDir;
+
 const stdio = new Client({ name: "check", version: "0.0.0" });
-await stdio.connect(new StdioClientTransport({ command: process.execPath, args: ["src/main.ts", "--stdio"] }));
+await stdio.connect(new StdioClientTransport({ command: process.execPath, args: ["src/main.ts", "--stdio"], env: { STACHAT_DATA_DIR: dataDir } }));
 assert.equal(stdio.getServerVersion()?.name, "stachat", "stdio transport answers");
 await stdio.close();
 
-const port = 3992;
+let port = 0;
 
 async function served(env: Record<string, string>, check: () => Promise<void>) {
-  const server = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
+  const server = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, ...env, PORT: "0" }, stdio: ["ignore", "ignore", "pipe"] });
   try {
     await new Promise<void>((resolve, reject) => {
-      server.stderr.on("data", (d) => String(d).includes(`:${port}/mcp`) && resolve());
+      server.stderr.on("data", (d) => {
+        const bound = /:(\d+)\/mcp/.exec(String(d));
+        if (bound) {
+          port = Number(bound[1]);
+          resolve();
+        }
+      });
       server.on("exit", (code) => reject(new Error(`server exited with ${code} before listening`)));
     });
     await check();

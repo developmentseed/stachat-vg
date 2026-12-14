@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const parentDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(parentDir, { recursive: true, force: true }));
 const dataDir = path.join(parentDir, "not-created-yet");
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("../src/catalogs.ts");
@@ -161,6 +163,7 @@ try {
   assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}", it opens on this change\\..+do not open more views`), "says when no view listens, once");
   assert.match(text(await call("get_selection", { session })), /the view shows burn/, "the change stays in the state for a view that opens later");
   assert.equal((await update({ collection: "burn", datetime: "2020-02-30" })).isError, true, "an impossible day is refused");
+  assert.equal((await update({ collection: "burn", bbox: [0, 10, 1, 5] })).isError, true, "an area with south above north is refused");
   const view = follow(session);
   assert.match(text(await update({ collection: "burn", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./);
   assert.deepEqual(await view.next(), { catalog: local.url, collection: "burn", datetime: "2020-03-01" }, "the view gets the whole state");
@@ -231,7 +234,6 @@ try {
 } finally {
   await client.close();
   server.close();
-  await fs.rm(parentDir, { recursive: true });
 }
 
 console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored in the session's view state and read, session's catalog searched, collection card described, show_collection and show_list written to the view state and seen by the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
