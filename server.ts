@@ -25,6 +25,7 @@ import {
   saveSelection,
   saveSession,
   saveUpdate,
+  type Session,
   seenBy,
   startSession,
 } from "./sessions.ts";
@@ -33,7 +34,7 @@ import { lineOf, overviewFacts, overviewOf, SLOW_DOWN, summaryOf } from "./summa
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To summarize a catalog, call open_view. The view shows the summary, so write one short sentence. If the user sees no view, call search_collections without a query for the summary as text.
 open_view opens the view on one catalog and returns a session id. Copy it exactly as session into every later tool call in this chat. With the session, search_collections searches the catalog the view is on.
-After that, change what the view shows only with update_view, never with a second open_view: another collection, day, area or saved catalog.
+After that, change what the view shows only with these two, never with a second open_view. show_collection draws a collection on the map, for a day and an area. show_list goes back to the list of all collections, or lists another saved catalog.
 If a tool says the session is unknown or expired, do what its reply says.
 Picks in the view do not send chat messages. When the user writes after picking something, call get_selection to read what they picked, unless it is already in your context.`;
 
@@ -50,7 +51,8 @@ const BBOX = z
 type Tool =
   | "search_collections"
   | "open_view"
-  | "update_view"
+  | "show_collection"
+  | "show_list"
   | "report_selection"
   | "describe_collection"
   | "preview_collection"
@@ -69,6 +71,34 @@ function reply(tool: Tool, modelText: string): CallToolResult {
 function fail(tool: Tool, text: string): CallToolResult {
   console.error(`tool=${tool} failed model_chars=${text.length}`);
   return { content: [{ type: "text", text }], isError: true };
+}
+
+async function send(
+  tool: "show_collection" | "show_list",
+  session: string,
+  state: Session,
+  update: { catalog: Catalog; collection?: string; chose?: boolean; datetime?: string; bbox?: number[] },
+): Promise<CallToolResult> {
+  const { catalog, collection, datetime, bbox } = update;
+  await saveSession(session, { catalog: catalog.url, collection });
+  const version = await saveUpdate(session, update);
+  const seen = await seenBy(session, version);
+  if (seen === null) {
+    await saveSession(session, state);
+    await dropUpdate(session, version);
+    return fail(
+      tool,
+      `No view in this chat is listening. Call open_view once with session "${session}", then ${tool} again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
+    );
+  }
+  const shown = [catalog.title, collection ? `collection ${collection}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
+  if (seen < version) {
+    return reply(
+      tool,
+      `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
+    );
+  }
+  return reply(tool, `The view is on ${shown}. Write one short sentence.`);
 }
 
 const listing = <T extends { text: string; href: string; detail: unknown }>(catalog: Catalog, collections: T[]) => ({
@@ -131,7 +161,7 @@ export function createServer(): McpServer {
     {
       title: "Open the view",
       description:
-        "Open the one view of this chat on a catalog, with the catalog's summary and its collections listed for the user to pick from. Call it once per chat. It returns the session id for every later call. To change what an open view shows, call update_view instead.",
+        "Open the one view of this chat on a catalog, with the catalog's summary and its collections listed for the user to pick from. Call it once per chat. It returns the session id for every later call. To change what an open view shows, call show_collection or show_list instead.",
       inputSchema: {
         catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA"),
         session: SESSION.optional().describe("Leave out. Only set when this chat already has a session"),
@@ -152,7 +182,7 @@ export function createServer(): McpServer {
       return {
         ...reply(
           "open_view",
-          `session: ${session}\nCopy this id exactly as session into every later tool call in this chat.\n${already ? "A view was already open in this chat, so call update_view next time. " : ""}The view shows the summary and the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection. Write one short sentence, not the summary. If the user sees no view, call search_collections without a query.`,
+          `session: ${session}\nCopy this id exactly as session into every later tool call in this chat.\n${already ? "A view was already open in this chat, so call show_collection or show_list next time. " : ""}The view shows the summary and the ${read.collections.length} collections of ${catalog.title}.${read.notes} The user can pick one in it. When they ask about the one they picked, call get_selection. Write one short sentence, not the summary. If the user sees no view, call search_collections without a query.`,
         ),
         structuredContent: {
           session,
@@ -166,55 +196,56 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "update_view",
+    "show_collection",
     {
-      title: "Update the open view",
+      title: "Show a collection on the map",
       description:
-        "Change what the chat's open view shows instead of opening a new one. Give only what changes: a collection id from search_collections, a day, an area to zoom to, or a saved catalog to list. A day or an area alone applies to the collection already shown. A catalog alone shows its list of collections, also when the view is already on that catalog.",
+        "Draw a collection on the map of the chat's open view, instead of opening a new view. Give a collection id from search_collections, with a day and an area to zoom to when the user named them. To change only the day or the area of the collection already shown, leave the collection out.",
       inputSchema: {
         session: SESSION,
-        catalog: z.string().max(500).optional().describe("Saved catalog to list, another one or the current one: its address or words from its title"),
-        collection: z.string().max(200).optional().describe("Collection id from search_collections"),
+        collection: z.string().max(200).optional().describe("Collection id from search_collections. Leave out to keep the one shown"),
         datetime: z.iso.date().optional().describe("Day to show, YYYY-MM-DD"),
         bbox: BBOX.optional().describe("[west, south, east, north] to zoom to, from your own knowledge"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ session, catalog: wanted, collection, datetime, bbox }): Promise<CallToolResult> => {
+    async ({ session, collection, datetime, bbox }): Promise<CallToolResult> => {
       const state = await readSession(session);
-      if (!state) return fail("update_view", NO_SESSION);
-      if (!wanted && !collection && !datetime && !bbox) return fail("update_view", "Give what changes: a catalog, collection, datetime or bbox.");
-      const catalog = await findCatalog(wanted ?? state.catalog);
-      if (typeof catalog === "string") return fail("update_view", catalog);
-      const toList = !!wanted && !datetime && !bbox;
-      const id = collection ?? (catalog.url === state.catalog && !toList ? state.collection : undefined);
-      if ((datetime || bbox) && !id) return fail("update_view", "No collection is shown in the view. Give the collection with the day or area.");
+      if (!state) return fail("show_collection", NO_SESSION);
+      if (!collection && !datetime && !bbox) return fail("show_collection", "Give what changes: a collection, datetime or bbox. To go back to the list, call show_list.");
+      const id = collection ?? state.collection;
+      if (!id) return fail("show_collection", "No collection is shown in the view. Give the collection with the day or area.");
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail("show_collection", catalog);
       if (collection) {
         const read = await summaryOf(catalog);
-        if (typeof read === "string") return fail("update_view", read);
+        if (typeof read === "string") return fail("show_collection", read);
         if (!read.collections.some((c) => c.id === collection)) {
-          return fail("update_view", read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
+          return fail("show_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
-      await saveSession(session, { catalog: catalog.url, collection: id });
-      const version = await saveUpdate(session, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
-      const seen = await seenBy(session, version);
-      if (seen === null) {
-        await saveSession(session, state);
-        await dropUpdate(session, version);
-        return fail(
-          "update_view",
-          `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
-        );
-      }
-      const shown = [catalog.title, id ? `collection ${id}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
-      if (seen < version) {
-        return reply(
-          "update_view",
-          `The view has not picked this up yet. It will show ${shown} as soon as it is on screen. If the user says the view is gone, call open_view once with session "${session}". Write one short sentence.`,
-        );
-      }
-      return reply("update_view", `The view is on ${shown}. Write one short sentence.`);
+      return send("show_collection", session, state, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
+    },
+  );
+
+  server.registerTool(
+    "show_list",
+    {
+      title: "Show the list of collections",
+      description:
+        "Take the chat's open view back to the list of all collections, away from the collection it shows. Give a saved catalog only to list another one.",
+      inputSchema: {
+        session: SESSION,
+        catalog: z.string().max(500).optional().describe("Another saved catalog to list: its address or words from its title. Leave out to stay on the current one"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ session, catalog: wanted }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail("show_list", NO_SESSION);
+      const catalog = await findCatalog(wanted ?? state.catalog);
+      if (typeof catalog === "string") return fail("show_list", catalog);
+      return send("show_list", session, state, { catalog });
     },
   );
 
@@ -299,7 +330,7 @@ export function createServer(): McpServer {
     "list_collections",
     {
       title: "List a catalog's collections",
-      description: "The collections of the session's catalog, for the view to list after update_view switches catalogs. Called by the view.",
+      description: "The collections of the session's catalog, for the view to list after show_list switches catalogs. Called by the view.",
       inputSchema: { session: SESSION },
       annotations: { readOnlyHint: true, openWorldHint: true },
       _meta: { ui: { visibility: ["app"] } },
@@ -320,7 +351,7 @@ export function createServer(): McpServer {
     "poll_view",
     {
       title: "Poll for a view update",
-      description: "The session's recent update_view changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
+      description: "The session's recent show_collection and show_list changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
       inputSchema: { session: SESSION, seen: z.number().int().min(0).optional() },
       _meta: { ui: { visibility: ["app"] } },
     },

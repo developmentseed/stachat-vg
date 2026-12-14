@@ -88,7 +88,9 @@ const isWebUrl = (href: string) => {
   }
 };
 
-const map = L.map("map").setView([20, 0], 1);
+const map = L.map("map");
+const showWorld = () => map.setView([20, 0], 1);
+showWorld();
 const WORLD = L.latLngBounds([-90, -180], [90, 180]);
 // Without bounds Leaflet asks for tiles past the antimeridian, which Esri draws as "Map data not yet available".
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
@@ -247,6 +249,10 @@ const report = (collection?: string) =>
 
 function backToList() {
   clearPreview();
+  outline.remove();
+  showWorld();
+  wanted = {};
+  rows.get(pickedId)?.setAttribute("aria-pressed", "false");
   el("detail").hidden = true;
   el("list").hidden = false;
   pickedId = "";
@@ -274,13 +280,7 @@ function row(c: Collection) {
 function showList(listing: Listing) {
   view = listing;
   rows.clear();
-  pickedId = "";
-  wanted = {};
-  clearPreview();
-  outline.remove();
-  el("detail").hidden = true;
-  el("list").hidden = false;
-  el("picked").textContent = pickHint;
+  backToList();
   el("title").textContent = listing.catalog.title;
   el("counts").textContent = `${listing.collections.length} collections`;
   const { start, end, global, regional, unknown, words } = listing.overview;

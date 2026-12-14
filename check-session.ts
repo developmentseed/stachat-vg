@@ -152,8 +152,9 @@ try {
   assert.equal((await call("preview_collection", { session, id: "burn", datetime: "2020-03-01T00:00:00Z" })).isError, true, "a day is a plain date");
   assert.match(text(await call("preview_collection", { session: guess(), id: "burn" })), /Copy it exactly from the open_view result/);
 
-  const update = (args: Record<string, unknown>) => call("update_view", { session, ...args });
-  assert.match(text(await update({})), /Give what changes/);
+  const update = (args: Record<string, unknown>) => call("show_collection", { session, ...args });
+  const list = (args: Record<string, unknown> = {}) => call("show_list", { session, ...args });
+  assert.match(text(await update({})), /Give what changes.+call show_list/);
   assert.match(text(await update({ collection: "nope" })), /has no collection "nope"/, "an unknown collection is refused");
   assert.match(text(await update({ collection: "burn" })), new RegExp(`No view in this chat is listening\\. Call open_view once with session "${session}".+do not open more views`), "says when no view listens, once");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/, "a day alone needs a collection, and a failed send saved none");
@@ -172,12 +173,11 @@ try {
   assert.deepEqual(listed.overview, overview, "with its summary, so the summary follows a catalog switch");
   assert.deepEqual(Object.keys(listed.collections[0]).sort(), ["bbox", "end", "id", "start", "title"], "in the shape open_view sends");
   assert.match(text(await call("list_collections", { session: guess() })), /Copy it exactly from the open_view result/);
-  assert.match(text(await update({ catalog: "local", datetime: "2020-03-01" })), /^The view is on Local test, collection burn, day 2020-03-01\./, "the current catalog with a day keeps the collection");
-  await view.next();
-  assert.match(text(await update({ catalog: "local" })), /^The view is on Local test, its list of collections\./, "the current catalog alone goes back to its list");
+  assert.match(text(await list()), /^The view is on Local test, its list of collections\./, "show_list goes back to the list of the current catalog");
   assert.deepEqual(await view.next(), { catalog: local }, "and clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
-  await update({ catalog: "other" });
+  assert.match(text(await list({ catalog: "nope" })), /"nope" is not a saved catalog/, "an unknown catalog is refused");
+  await list({ catalog: "other" });
   assert.deepEqual(await view.next(), { catalog: otherCatalog }, "a catalog switch clears the collection");
   assert.match(text(await update({ datetime: "2020-03-01" })), /No collection is shown/);
   await Promise.all([update({ collection: "a" }), update({ collection: "b" })]);
@@ -194,7 +194,7 @@ try {
 
   const again = await call("open_view", { catalog: "local", session });
   assert.equal((again.structuredContent as { session: string }).session, session, "a second open_view keeps the chat's session");
-  assert.match(text(again), /A view was already open in this chat, so call update_view/);
+  assert.match(text(again), /A view was already open in this chat, so call show_collection or show_list/);
 
   const other = await open();
   assert.notEqual(other.session, session);
@@ -202,14 +202,14 @@ try {
 
   const picks = (await call("open_view", { catalog: "other" })).structuredContent as { session: string };
   const picksView = follow(picks.session);
-  await call("update_view", { session: picks.session, collection: "a" });
+  await call("show_collection", { session: picks.session, collection: "a" });
   await picksView.next();
   await call("report_selection", { session: picks.session, collection: "b" });
-  assert.match(text(await call("update_view", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
+  assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
   assert.deepEqual(await picksView.next(), { catalog: otherCatalog, collection: "b", datetime: "2020-03-01" }, "and the view is not told to pick again");
   assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { collection?: string }).collection, "b", "a reopened view comes back on the user's pick");
   await call("report_selection", { session: picks.session });
-  assert.match(text(await call("update_view", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
+  assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
   picksView.close();
 
   await fs.rm(cacheFile);
@@ -231,4 +231,4 @@ try {
   await fs.rm(parentDir, { recursive: true });
 }
 
-console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored as the session's collection and read, session's catalog searched, collection card described, update_view sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
+console.log("ok: open_view starts a session on a catalog in a data folder that did not exist yet, a pick in the view stored as the session's collection and read, session's catalog searched, collection card described, show_collection and show_list sent to the open view, the session's catalog listed for the view, unknown and expired sessions refused and removed");
