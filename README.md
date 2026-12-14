@@ -63,7 +63,7 @@ All optional, read from the environment.
 | --- | --- | --- |
 | `HOST` | Address the HTTP transport listens on | `127.0.0.1` |
 | `PORT` | Port of the HTTP transport | `3002` |
-| `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions, selections and view updates | source folder |
+| `STACHAT_DATA_DIR` | Folder for saved catalogs, cached summaries, sessions, selections and view updates | `data` |
 | `MCP_PATH_TOKEN` | Moves the HTTP endpoint from `/mcp` to `/mcp/<token>` | unset |
 | `ALLOWED_HOSTS` | Comma-separated host names the HTTP transport answers to | local only |
 | `STACHAT_FIXED_CATALOGS` | When set, drops the `add_catalog` and `remove_catalog` tools. Set it when chats must not reach a private network, since `add_catalog` accepts any `https` address | unset |
