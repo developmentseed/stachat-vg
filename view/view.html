@@ -12,10 +12,12 @@
   <div id="explorer">
     <div id="map"></div>
     <aside id="panel">
-      <p id="counts" role="status"></p>
+      <div id="panel-head">
+        <p id="counts" role="status"></p>
+        <button id="back" type="button" hidden>Back to the list</button>
+      </div>
       <ul id="list"></ul>
       <section id="detail" aria-labelledby="card-title" tabindex="-1" hidden>
-        <button id="back" type="button">Back to the list</button>
         <h2 id="card-title"></h2>
         <div id="preview" role="status"></div>
         <div id="card"></div>
