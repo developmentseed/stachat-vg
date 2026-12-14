@@ -24,19 +24,25 @@ const routes: Record<string, unknown> = {
   "/other.json": { type: "Catalog", links: [{ rel: "child", href: "a/collection.json" }, { rel: "child", href: "b/collection.json" }] },
   "/a/collection.json": collection("a"),
   "/b/collection.json": collection("b"),
+  "/fires.json": { type: "Catalog", links: [{ rel: "child", href: "fire/collection.json" }] },
+  "/fire/collection.json": { ...collection("fire"), extent: { temporal: { interval: [["2021-08-15T00:00:00Z", "2021-10-01T00:00:00Z"]] } }, links: [{ rel: "items", href: "items" }] },
+  "/fire/items": {
+    features: [{ id: "fire-item", bbox: [1, 2, 3, 4], properties: { datetime: "2021-08-15T00:00:00Z" }, assets: { data: { href: "https://93.184.215.14/fire.tif", type: "image/tiff" } } }],
+  },
 };
 const busy = new Set<string>();
 let requests = 0;
 const server = http.createServer((req, res) => {
   requests++;
   if (busy.has(req.url ?? "")) return res.writeHead(503, { "retry-after": "0" }).end();
-  const body = routes[req.url ?? ""];
+  const body = routes[(req.url ?? "").split("?")[0]];
   res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
 });
 await new Promise<void>((resolve) => server.listen(0, resolve));
 const local = { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/catalog.json`, title: "Local test" };
 const otherCatalog = { url: local.url.replace("catalog.json", "other.json"), title: "Other test" };
-await updateCatalogs(() => [local, otherCatalog]);
+const fires = { url: local.url.replace("catalog.json", "fires.json"), title: "Fires test" };
+await updateCatalogs(() => [local, otherCatalog, fires]);
 
 const client = new Client({ name: "check", version: "0.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -218,6 +224,26 @@ try {
   await call("report_selection", { session: picks.session });
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
   picksView.close();
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) =>
+    String(input).startsWith("https://openveda.cloud/api/raster/cog/statistics?")
+      ? Promise.resolve(Response.json({ b1: { percentile_2: 0, percentile_98: 1 } }))
+      : realFetch(input, init);
+  try {
+    const fire = (await call("open_view", { catalog: "fires" })).structuredContent as { session: string };
+    const fireView = follow(fire.session);
+    const drawn = text(await call("show_collection", { session: fire.session, collection: "fire", datetime: "2021-09-10" }));
+    assert.match(drawn, /^The view is on Fires test, collection fire, day 2021-08-15\. No data for 2021-09-10, so the map shows 2021-08-15\. Shows one file .+ Write one short sentence\.$/, "the reply names the day the map draws, with the preview notes");
+    const state = await fireView.next();
+    fireView.close();
+    const beforeView = requests;
+    const viewPreview = await call("preview_collection", { session: fire.session, id: "fire", datetime: state.datetime, bbox: state.bbox });
+    assert.equal((viewPreview.structuredContent as { datetime: string }).datetime, "2021-08-15");
+    assert.equal(requests, beforeView, "the view's preview of the same change reads no catalog again");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 
   await fs.rm(cacheFile);
   routes["/catalog.json"] = { type: "Catalog", links: [{ rel: "child", href: "burn/collection.json" }, { rel: "child", href: "rain/collection.json" }] };
