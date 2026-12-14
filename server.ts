@@ -170,10 +170,10 @@ export function createServer(): McpServer {
     {
       title: "Update the open view",
       description:
-        "Change what the chat's open view shows instead of opening a new one. Give only what changes: a collection id from search_collections, a day, an area to zoom to, or another saved catalog to list. A day or an area alone applies to the collection already shown.",
+        "Change what the chat's open view shows instead of opening a new one. Give only what changes: a collection id from search_collections, a day, an area to zoom to, or a saved catalog to list. A day or an area alone applies to the collection already shown. A catalog alone shows its list of collections, also when the view is already on that catalog.",
       inputSchema: {
         session: SESSION,
-        catalog: z.string().max(500).optional().describe("Another saved catalog to switch to: its address or words from its title"),
+        catalog: z.string().max(500).optional().describe("Saved catalog to list, another one or the current one: its address or words from its title"),
         collection: z.string().max(200).optional().describe("Collection id from search_collections"),
         datetime: z.iso.date().optional().describe("Day to show, YYYY-MM-DD"),
         bbox: BBOX.optional().describe("[west, south, east, north] to zoom to, from your own knowledge"),
@@ -186,7 +186,8 @@ export function createServer(): McpServer {
       if (!wanted && !collection && !datetime && !bbox) return fail("update_view", "Give what changes: a catalog, collection, datetime or bbox.");
       const catalog = await findCatalog(wanted ?? state.catalog);
       if (typeof catalog === "string") return fail("update_view", catalog);
-      const id = collection ?? (catalog.url === state.catalog ? state.collection : undefined);
+      const toList = !!wanted && !datetime && !bbox;
+      const id = collection ?? (catalog.url === state.catalog && !toList ? state.collection : undefined);
       if ((datetime || bbox) && !id) return fail("update_view", "No collection is shown in the view. Give the collection with the day or area.");
       if (collection) {
         const read = await summaryOf(catalog);
@@ -206,7 +207,7 @@ export function createServer(): McpServer {
           `No view in this chat is listening. Call open_view once with session "${session}", then update_view again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
         );
       }
-      const shown = [catalog.title, id && `collection ${id}`, datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
+      const shown = [catalog.title, id ? `collection ${id}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
       if (seen < version) {
         return reply(
           "update_view",

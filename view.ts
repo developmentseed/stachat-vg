@@ -245,13 +245,18 @@ const report = (collection?: string) =>
     app.callServerTool({ name: "report_selection", arguments: { session, collection } }).catch(() => null),
   ));
 
-el("back").addEventListener("click", () => {
+function backToList() {
   clearPreview();
   el("detail").hidden = true;
   el("list").hidden = false;
-  rows.get(pickedId)?.focus();
   pickedId = "";
   el("picked").textContent = pickHint;
+}
+
+el("back").addEventListener("click", () => {
+  const row = rows.get(pickedId);
+  backToList();
+  row?.focus();
   void report();
 });
 
@@ -304,6 +309,8 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
     shown = listing;
     showList(shown);
   }
+  const back = !switched && !collection && !el("detail").hidden;
+  if (back) backToList();
   if (datetime) wanted.datetime = datetime;
   if (bbox) wanted.bbox = bbox;
   const c = shown.collections.find((x) => x.id === collection);
@@ -314,6 +321,7 @@ async function apply({ catalog, collection, chose, datetime, bbox }: Update) {
   if (bounds) fit(bounds);
   const changes = [
     switched && `switched to ${catalog.title}`,
+    back && "went back to the list",
     chose && `chose ${c?.title ?? `${collection}, which is not in this list`}`,
     datetime && `set the day to ${datetime}`,
     bounds && "moved the map",
