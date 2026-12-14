@@ -205,12 +205,12 @@ async function readPreview(
   const onOrBefore = datetime ? { datetime: `../${datetime}T23:59:59Z` } : null;
   const before = onOrBefore ? await firstItem(record, href, get, onOrBefore) : undefined;
   const item = before ? before : await firstItem(record, href, get, {});
-  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...(before ? onOrBefore : null) }) : undefined;
+  const [start, end] = itemDays(item);
+  const covered = !span && !!datetime && !!start && !!end && start <= datetime && datetime <= end;
+  const inArea = bbox ? await firstItem(record, href, get, { bbox: bbox.join(","), ...(before && (span || covered) ? onOrBefore : null) }) : undefined;
   if (progress.skipped) return { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` };
   if (progress.refused || progress.timedOut) return { available: false, reason: TRY_LATER };
   if (item === null) return { available: false, reason: "The collection lists no items, so there is nothing to draw." };
-  const [start, end] = itemDays(item);
-  const covered = !span && !!datetime && !!start && !!end && start <= datetime && datetime <= end;
   const drawn = span
     ? periodicDay(datetime, datetime ? before : item, span)
     : covered || !listed.length

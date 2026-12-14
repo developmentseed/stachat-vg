@@ -153,7 +153,7 @@ const catalog = http.createServer((req, res) => {
       : url.pathname === "/c/rounded/items"
         ? [{ ...september, bbox: [-97.009, 27.99, -93.99, 31.017] }]
         : url.pathname === "/c/ranged/items" || url.pathname === "/c/unlisted/items"
-          ? url.searchParams.get("datetime")?.startsWith("../2000") ? [] : [fire]
+          ? url.searchParams.get("datetime")?.startsWith("../2000") || (url.searchParams.has("bbox") && url.searchParams.has("datetime")) ? [] : [fire]
           : files[fileId]
             ? [{ id: `${fileId}-item`, bbox: fileId === "polar" ? [0, -90, 1, -89] : [1, 2, 3, 4], properties: { datetime: "2020-05-05T10:00:00Z" }, assets: files[fileId] }]
             : [];
@@ -237,6 +237,12 @@ try {
     beforeRange.available && [beforeRange.datetime, beforeRange.notes],
     ["2021-08-15", ["No data for 2000-06-01, so the map shows 2021-08-15."]],
     "a day before every range snaps to the listed date",
+  );
+  const pastRangeArea = await preview("ranged", "2022-06-01", [1, 2, 3, 4]);
+  assert.deepEqual(
+    pastRangeArea.available && pastRangeArea.notes,
+    ["No data for 2022-06-01, so the map shows 2021-08-15."],
+    "a day snapped to a listed day searches the area on any day",
   );
   const unlisted = await preview("unlisted", "2021-10-01");
   assert.deepEqual(
