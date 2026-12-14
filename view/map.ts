@@ -5,7 +5,7 @@ import { cornersOf } from "./bbox.ts";
 const map = L.map("map");
 export const showWorld = () => map.setView([20, 0], 1);
 showWorld();
-// A translate3d tile gets its own antialiased edges, which plus-lighter adds up to a light seam: https://github.com/Leaflet/Leaflet/blob/63454143dfb6a0f3caae5644bb8f4979299e1c5a/src/layer/tile/GridLayer.js#L945-L947
+// A translate3d tile is its own compositor layer with antialiased edges that the tile overlap in view.css cannot close: https://github.com/Leaflet/Leaflet/pull/10471
 const flatTile = ({ tile }: L.TileEvent) => {
   const { x, y } = L.DomUtil.getPosition(tile);
   tile.style.transform = `translate(${x}px, ${y}px)`;
