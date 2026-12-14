@@ -266,7 +266,7 @@ async function readPreview(
     available: true,
     tiles: `${tiler}/collections/${encodeURIComponent(id)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
     datetime: drawn,
-    dates: span ? [] : [...new Set([...listed, ...(start && end ? [start, end] : [])])].sort(),
+    dates: span || !listed.length ? [] : [...new Set([...listed, ...[start, end].filter((d) => d !== null)])].sort(),
     span: span && [span[0], drawn > span[1] ? drawn : span[1]],
     bounds: dashed ? itemBox : collectionBox,
     dashed,

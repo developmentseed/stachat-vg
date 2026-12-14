@@ -89,6 +89,11 @@ const routes: Record<string, unknown> = {
     summaries: { datetime: ["2021-08-15T00:00:00Z"] },
     extent: { spatial: { bbox: [[-180, -90, 180, 90]] } },
   },
+  "/c/unlisted": {
+    ...periodic("unlisted"),
+    "dashboard:is_periodic": false,
+    extent: { spatial: { bbox: [[-180, -90, 180, 90]] } },
+  },
 };
 const fire = { id: "fire", bbox: [-83.36, 34.16, -64.98, 48.61], ...month("2021-08-15", "2021-10-21") };
 const web = "https://93.184.215.14";
@@ -147,7 +152,7 @@ const catalog = http.createServer((req, res) => {
       ? url.searchParams.get("bbox") === "0,0,1,1" || url.searchParams.get("datetime")?.startsWith("../2000") ? [] : [september]
       : url.pathname === "/c/rounded/items"
         ? [{ ...september, bbox: [-97.009, 27.99, -93.99, 31.017] }]
-        : url.pathname === "/c/ranged/items"
+        : url.pathname === "/c/ranged/items" || url.pathname === "/c/unlisted/items"
           ? url.searchParams.get("datetime")?.startsWith("../2000") ? [] : [fire]
           : files[fileId]
             ? [{ id: `${fileId}-item`, bbox: fileId === "polar" ? [0, -90, 1, -89] : [1, 2, 3, 4], properties: { datetime: "2020-05-05T10:00:00Z" }, assets: files[fileId] }]
@@ -232,6 +237,12 @@ try {
     beforeRange.available && [beforeRange.datetime, beforeRange.notes],
     ["2021-08-15", ["No data for 2000-06-01, so the map shows 2021-08-15."]],
     "a day before every range snaps to the listed date",
+  );
+  const unlisted = await preview("unlisted", "2021-10-01");
+  assert.deepEqual(
+    unlisted.available && [unlisted.datetime, unlisted.dates],
+    ["2021-10-01", []],
+    "with no listed dates the picker is not held to the drawn item's range",
   );
 
   const rounded = await preview("rounded");
