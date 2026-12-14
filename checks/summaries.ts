@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("../src/catalogs.ts");
 const { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } = await import("../src/summaries.ts");
@@ -119,6 +121,12 @@ try {
   assert.match(text(second), /Read under an hour ago/);
   assert.equal(requests, sent, "a second search reads the cache, not the catalog");
   assert.doesNotMatch(text(second), /did not answer in time/, "a cached entry without the timeout flag reads as complete");
+  assert.match(text(await search("satellite precipitation", "local")), /^In Local test:.*\nrain: RAIN.*\n(burn|dem): /, "the collection matching both words comes first");
+
+  const local = `${base}/catalog.json`;
+  await fs.writeFile(path.join(dataDir, ".summary-index.json"), JSON.stringify({ ...cache, [local]: { ...cache[local], truncated: true, at: Date.now() - 2.5 * 3_600_000 } }));
+  assert.match(text(await search("rain", "local")), /^In Local test: Only the first 3 were read\. Read 2 h ago\.\n/, "a capped list and the cache age are noted");
+  await fs.writeFile(path.join(dataDir, ".summary-index.json"), JSON.stringify(cache));
 
   const slow = await summaryOf({ url: `${base}/slow.json`, title: "Slow" }, 500);
   assert.equal(typeof slow === "object" && slow.notes, " Some links did not answer in time, so the list may be incomplete.");
@@ -198,7 +206,6 @@ try {
 } finally {
   await client.close();
   server.close();
-  await fs.rm(dataDir, { recursive: true });
 }
 
-console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, cache reused, timed-out links noted, slow-down and unknown catalog refused, reads shared, failed and partial reads held for a while");
+console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, best match first, cache reused, capped list and cache age noted, timed-out links noted, slow-down and unknown catalog refused, reads shared, failed and partial reads held for a while");

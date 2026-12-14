@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { toDetail } from "../src/summaries.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import path from "node:path";
+
+const dataDir = mkdtempSync(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
+process.env.STACHAT_DATA_DIR = dataDir;
+const { toDetail } = await import("../src/summaries.ts");
 
 const base = "https://catalog.example/collections/no2";
 

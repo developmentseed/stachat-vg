@@ -2,7 +2,7 @@ import { request } from "./request.ts";
 import { getJson, isRecord, linkTo, mayRequest } from "./stac.ts";
 import { BUSY_MS, corners, day, field, list, NOT_ALLOWED, plain, str } from "./summaries.ts";
 
-const VEDA_TILER = "https://openveda.cloud/api/raster";
+export const VEDA_TILER = "https://openveda.cloud/api/raster";
 export const TRY_LATER = "The catalog is busy or did not answer in time, even after waiting. Try again in a few minutes.";
 const RENDER_KEYS = new Set(["assets", "expression", "rescale", "colormap_name", "colormap", "bidx", "nodata", "resampling", "color_formula"]);
 const NO_DATA_THERE = "This collection has no data in the area asked for, so the map is empty there. Another dataset may cover it.";

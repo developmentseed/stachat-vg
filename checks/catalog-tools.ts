@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
 process.env.STACHAT_DATA_DIR = dataDir;
 const catalogsFile = path.join(dataDir, ".catalogs.json");
 const { DEFAULT_CATALOG, fetchCatalogTitle, normalizeUrl } = await import("../src/catalogs.ts");
@@ -94,7 +96,6 @@ try {
   assert.equal(await fs.readFile(catalogsFile, "utf-8"), "{ half written", "a hand-edited file is never overwritten");
 } finally {
   await client.close();
-  await fs.rm(dataDir, { recursive: true });
 }
 
 console.log("ok: catalog title read, busy, redirect, unreachable and non-STAC told apart, add and remove saved, https only, broken list file kept");

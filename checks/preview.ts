@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
-import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes, TRY_LATER } from "../src/preview.ts";
-import { NOT_ALLOWED } from "../src/summaries.ts";
+import path from "node:path";
+
+const dataDir = mkdtempSync(path.join(import.meta.dirname, ".check-"));
+process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
+process.env.STACHAT_DATA_DIR = dataDir;
+const { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes, TRY_LATER } = await import("../src/preview.ts");
+const { NOT_ALLOWED } = await import("../src/summaries.ts");
 
 const huge = "x".repeat(100_000);
 
