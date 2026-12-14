@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import PQueue from "p-queue";
 import { DATA_DIR, replaceFile } from "./catalogs.ts";
 
-interface Session {
+export interface Session {
   catalog: string;
   collection?: string;
 }
