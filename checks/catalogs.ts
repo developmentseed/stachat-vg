@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { getJson, mayRequest, readCollections } from "./stac.ts";
+import { getJson, mayRequest, readCollections } from "../stac.ts";
 
 const collection = (id: string) => ({ type: "Collection", id, links: [] });
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body) });

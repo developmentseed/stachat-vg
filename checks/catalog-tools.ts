@@ -9,8 +9,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.env.STACHAT_DATA_DIR = dataDir;
 const catalogsFile = path.join(dataDir, ".catalogs.json");
-const { DEFAULT_CATALOG, fetchCatalogTitle, normalizeUrl } = await import("./catalogs.ts");
-const { createServer } = await import("./server.ts");
+const { DEFAULT_CATALOG, fetchCatalogTitle, normalizeUrl } = await import("../catalogs.ts");
+const { createServer } = await import("../server.ts");
 
 const routes: Record<string, { status: number; body?: unknown; headers?: Record<string, string> }> = {
   "/api": { status: 200, body: { stac_version: "1.0.0", title: "Test API", links: [] } },

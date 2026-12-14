@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes, TRY_LATER } from "./preview.ts";
-import { NOT_ALLOWED } from "./summaries.ts";
+import { contains, dayNote, nearestDay, overHttps, periodicDay, previewFor, singleSlashes, TRY_LATER } from "../preview.ts";
+import { NOT_ALLOWED } from "../summaries.ts";
 
 const huge = "x".repeat(100_000);
 

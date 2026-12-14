@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc && tsc -p tsconfig.view.json",
     "build": "vite build",
-    "check": "node checks.ts && fallow dead-code",
+    "check": "node checks/run.ts && fallow dead-code",
     "serve": "node main.ts",
     "serve:stdio": "node main.ts --stdio"
   },
