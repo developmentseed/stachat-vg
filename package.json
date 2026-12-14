@@ -12,8 +12,8 @@
     "typecheck": "tsc && tsc -p tsconfig.view.json",
     "build": "vite build",
     "check": "node checks/run.ts && fallow dead-code",
-    "serve": "node main.ts",
-    "serve:stdio": "node main.ts --stdio"
+    "serve": "node src/main.ts",
+    "serve:stdio": "node src/main.ts --stdio"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

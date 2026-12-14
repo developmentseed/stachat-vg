@@ -12,7 +12,7 @@ export interface Catalog {
 export const DEFAULT_CATALOG: Catalog = { url: "https://openveda.cloud/api/stac", title: "NASA VEDA (default)" };
 
 // Files, not memory, because Claude Desktop runs several copies of a stdio server that share nothing else.
-export const DATA_DIR = process.env.STACHAT_DATA_DIR ?? path.join(import.meta.dirname, "data");
+export const DATA_DIR = process.env.STACHAT_DATA_DIR ?? path.join(import.meta.dirname, "..", "data");
 await fs
   .mkdir(DATA_DIR, { recursive: true })
   .then(() => fs.access(DATA_DIR, fs.constants.W_OK))
