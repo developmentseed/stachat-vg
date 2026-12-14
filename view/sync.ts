@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ViewState } from "../src/state.ts";
 import { app, reports, session, setSession } from "./host.ts";
 import { boundsOf, fit } from "./map.ts";
 import { backToList, el, Listing, pick, pickedId, preview, showList, view, wanted } from "./panel.ts";
@@ -11,6 +12,8 @@ const State = z.object({
   version: z.number(),
 });
 type State = z.infer<typeof State>;
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+true satisfies Same<State, ViewState>;
 export const ViewData = Listing.extend({ session: z.string(), state: State });
 
 let follows = 0;
