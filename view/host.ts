@@ -8,7 +8,8 @@ export const setSession = (id: string) => {
 };
 let reportsInOrder: Promise<CallToolResult | null> = Promise.resolve(null);
 
-export const report = (collection?: string) =>
+export const report = (collection?: string, datetime?: string) =>
   (reportsInOrder = reportsInOrder.then(() =>
-    app.callServerTool({ name: "report_selection", arguments: { session, collection } }).catch(() => null),
+    app.callServerTool({ name: "report_selection", arguments: { session, collection, datetime } }).catch(() => null),
   ));
+export const reports = () => reportsInOrder;

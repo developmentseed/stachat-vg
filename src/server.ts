@@ -15,20 +15,8 @@ import {
   updateCatalogs,
 } from "./catalogs.ts";
 import { previewFor } from "./preview.ts";
-import {
-  dropUpdate,
-  NO_SESSION,
-  readSelection,
-  readSession,
-  readUpdates,
-  saveSeen,
-  saveSelection,
-  saveSession,
-  saveUpdate,
-  type Session,
-  seenBy,
-  startSession,
-} from "./sessions.ts";
+import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
+import type { Change } from "./state.ts";
 import { lineOf, overviewFacts, overviewOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
@@ -73,24 +61,16 @@ function fail(tool: Tool, text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
-async function send(
-  tool: "show_collection" | "show_list",
-  session: string,
-  state: Session,
-  update: { catalog: Catalog; collection?: string; chose?: boolean; datetime?: string; bbox?: number[] },
-): Promise<CallToolResult> {
-  const { catalog, collection, datetime, bbox } = update;
-  await saveSession(session, { catalog: catalog.url, collection });
-  const version = await saveUpdate(session, update);
+async function send(tool: "show_collection" | "show_list", session: string, catalog: Catalog, change: Change): Promise<CallToolResult> {
+  const { collection, version } = await changeSession(session, { ...change, catalog: catalog.url });
   const seen = await seenBy(session, version);
   if (seen === null) {
-    await saveSession(session, state);
-    await dropUpdate(session, version);
     return fail(
       tool,
-      `No view in this chat is listening. Call open_view once with session "${session}", then ${tool} again. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
+      `No view in this chat is listening. Call open_view once with session "${session}", it opens on this change. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
     );
   }
+  const { datetime, bbox } = change;
   const shown = [catalog.title, collection ? `collection ${collection}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
   if (seen < version) {
     return reply(
@@ -177,8 +157,7 @@ export function createServer(): McpServer {
       if (typeof read === "string") return fail("open_view", read);
       const already = given !== undefined && known !== null;
       const session = already ? given : await startSession(catalog.url);
-      const collection = known?.catalog === catalog.url ? known.collection : undefined;
-      if (already) await saveSession(session, { catalog: catalog.url, collection });
+      const state = await changeSession(session, { catalog: catalog.url });
       return {
         ...reply(
           "open_view",
@@ -188,8 +167,7 @@ export function createServer(): McpServer {
           session,
           ...listing(catalog, read.collections),
           overview: overviewFacts(read.collections),
-          ...(collection && { collection }),
-          version: (await readUpdates(session)).version,
+          state,
         },
       };
     },
@@ -224,7 +202,7 @@ export function createServer(): McpServer {
           return fail("show_collection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
-      return send("show_collection", session, state, { catalog, collection: id, ...(collection && { chose: true }), datetime, bbox });
+      return send("show_collection", session, catalog, { collection, datetime, bbox });
     },
   );
 
@@ -245,7 +223,7 @@ export function createServer(): McpServer {
       if (!state) return fail("show_list", NO_SESSION);
       const catalog = await findCatalog(wanted ?? state.catalog);
       if (typeof catalog === "string") return fail("show_list", catalog);
-      return send("show_list", session, state, { catalog });
+      return send("show_list", session, catalog, { collection: null });
     },
   );
 
@@ -254,25 +232,23 @@ export function createServer(): McpServer {
     "report_selection",
     {
       title: "Report a selection",
-      description: "Make the collection the user picked in the view the session's collection, or clear it when they go back to the list. Called by the view.",
-      inputSchema: { session: SESSION, collection: z.string().max(200).optional() },
+      description: "Make the collection the user picked in the view, and the day they set, the session's collection and day, or clear them when they go back to the list. Called by the view.",
+      inputSchema: { session: SESSION, collection: z.string().max(200).optional(), datetime: z.iso.date().optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ session, collection }): Promise<CallToolResult> => {
+    async ({ session, collection, datetime }): Promise<CallToolResult> => {
       const state = await readSession(session);
       if (!state) return fail("report_selection", NO_SESSION);
-      let selection = "";
       if (collection !== undefined) {
         const catalog = await findCatalog(state.catalog);
         if (typeof catalog === "string") return fail("report_selection", catalog);
         const read = await summaryOf(catalog);
         if (typeof read === "string") return fail("report_selection", read);
-        const picked = read.collections.find((c) => c.id === collection);
-        if (!picked) return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-        selection = `In ${catalog.title}, the user picked ${lineOf(picked)}`;
+        if (!read.collections.some((c) => c.id === collection)) {
+          return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+        }
       }
-      await saveSession(session, { catalog: state.catalog, collection });
-      await saveSelection(session, selection);
+      await changeSession(session, { collection: collection ?? null, datetime });
       return reply("report_selection", "saved");
     },
   );
@@ -351,14 +327,15 @@ export function createServer(): McpServer {
     "poll_view",
     {
       title: "Poll for a view update",
-      description: "The session's recent show_collection and show_list changes, each with its version, for the view to apply in order. The view passes the version it has applied. Called by the view.",
+      description: "The session's view state with its version, for the view to draw when the version is newer than the one it has. The view passes the version it has applied. Called by the view.",
       inputSchema: { session: SESSION, seen: z.number().int().min(0).optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
     async ({ session, seen }): Promise<CallToolResult> => {
-      if (!(await readSession(session))) return fail("poll_view", NO_SESSION);
+      const state = await readSession(session);
+      if (!state) return fail("poll_view", NO_SESSION);
       if (seen !== undefined) await saveSeen(session, seen);
-      return { content: [{ type: "text", text: "polled" }], structuredContent: await readUpdates(session) };
+      return { content: [{ type: "text", text: "polled" }], structuredContent: state };
     },
   );
 
@@ -387,8 +364,16 @@ export function createServer(): McpServer {
       annotations: { readOnlyHint: true },
     },
     async ({ session }): Promise<CallToolResult> => {
-      if (!(await readSession(session))) return fail("get_selection", NO_SESSION);
-      return reply("get_selection", (await readSelection(session)) || "Nothing selected yet. Ask the user to pick a collection in the view.");
+      const state = await readSession(session);
+      if (!state) return fail("get_selection", NO_SESSION);
+      if (!state.collection) return reply("get_selection", "Nothing selected yet. Ask the user to pick a collection in the view.");
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail("get_selection", catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail("get_selection", read);
+      const shown = read.collections.find((c) => c.id === state.collection);
+      if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` Day ${state.datetime}.` : ""}`);
     },
   );
 
