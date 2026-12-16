@@ -3,7 +3,7 @@ import "leaflet/dist/leaflet.css";
 import { MarkerClusterGroup } from "leaflet.markercluster";
 import { cornersOf } from "./bbox.ts";
 
-const map = L.map("map");
+const map = L.map("map", { minZoom: 1 });
 export const showWorld = () => map.setView([20, 0], 1);
 showWorld();
 // A translate3d tile is its own compositor layer with antialiased edges that the tile overlap in view.css cannot close: https://github.com/Leaflet/Leaflet/pull/10471
@@ -75,7 +75,8 @@ const isRegional = (bounds: L.LatLngBounds) => bounds.getEast() - bounds.getWest
 export function showOutline(bbox: number[] | null, dashed = false, zoom = true) {
   const bounds = boundsOf(bbox);
   if (!bounds) return void outline.remove();
-  outline.setBounds(bounds).setStyle({ dashArray: dashed ? "8 6" : "" }).addTo(map);
+  if (isRegional(bounds)) outline.setBounds(bounds).setStyle({ dashArray: dashed ? "8 6" : "" }).addTo(map);
+  else outline.remove();
   if (zoom) fit(bounds);
 }
 
