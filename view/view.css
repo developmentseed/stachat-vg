@@ -118,9 +118,7 @@ button:focus-visible,
 }
 
 #list span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 #list span + span {
