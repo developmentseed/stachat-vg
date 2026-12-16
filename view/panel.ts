@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { boundsOf, clearTiles, hideOutline, showOutline, showTiles, showWorld } from "./map.ts";
+import { boundsOf, clearTiles, hideOutline, setDots, showDots, showHovered, showOutline, showTiles, showWorld } from "./map.ts";
 import { app, report, session } from "./host.ts";
 
 export const Listing = z.object({
@@ -173,6 +173,7 @@ export async function pick(c: Collection, byChat = false) {
   if (!view) return;
   pickedId = c.id;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
+  showDots(false);
   showOutline(c.bbox);
   el("list").hidden = el("counts").hidden = true;
   el("detail").hidden = el("back").hidden = false;
@@ -198,6 +199,7 @@ export function backToList() {
   clearPreview();
   hideOutline();
   showWorld();
+  showDots(true);
   wanted = {};
   rows.get(pickedId)?.setAttribute("aria-pressed", "false");
   el("detail").hidden = el("back").hidden = true;
@@ -222,6 +224,9 @@ function row(c: Collection) {
   choose.title = c.id;
   choose.setAttribute("aria-pressed", "false");
   choose.append(node("span", c.title), node("span", dates(c)));
+  choose.addEventListener("mouseenter", () => showHovered(c.bbox, true));
+  choose.addEventListener("focus", () => choose.matches(":focus-visible") && showHovered(c.bbox, true));
+  for (const leave of ["mouseleave", "blur"]) choose.addEventListener(leave, () => showHovered(null));
   rows.set(c.id, choose);
   item.append(choose);
   return item;
@@ -242,4 +247,5 @@ export function showList(listing: Listing) {
     .filter(Boolean)
     .join(" ");
   el("list").replaceChildren(...listing.collections.sort((a, b) => a.title.localeCompare(b.title)).map(row));
+  setDots(listing.collections, (c) => void pick(c));
 }
