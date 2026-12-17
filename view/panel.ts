@@ -210,7 +210,7 @@ export async function preview(c: Collection) {
   }
   const notes = compare && !swiped ? [...p.notes, `Could not draw ${compare} to compare.${q?.available === false ? ` ${q.reason}` : ""}`] : p.notes;
   el("preview").replaceChildren(...parts, ...notes.map((n) => node("p", n, "hint")));
-  if (refocus) document.getElementById(refocus)?.focus();
+  if (refocus) (document.getElementById(refocus) ?? el("day")).focus();
 }
 
 export async function pick(c: Collection, byChat = false) {
