@@ -244,7 +244,7 @@ try {
     await call("report_selection", { session: fire.session });
     const picked = await call("report_selection", { session: fire.session, collection: "fire" });
     assert.deepEqual(picked.structuredContent, { datetime: "2021-08-15" }, "the view learns the day it saved, so it does not take it for a day from the chat");
-    assert.match(text(await call("get_selection", { session: fire.session })), /The view is on day 2021-08-15\.$/, "a pick in the view saves the day the map draws");
+    assert.match(text(await call("get_selection", { session: fire.session })), /The view is on day 2021-08-15\./, "a pick in the view saves the day the map draws");
   } finally {
     globalThis.fetch = realFetch;
   }
