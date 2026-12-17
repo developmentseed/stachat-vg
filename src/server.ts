@@ -17,7 +17,7 @@ import {
 import { previewFor } from "./preview.ts";
 import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
 import type { Change } from "./state.ts";
-import { lineOf, overviewFacts, overviewOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
+import { lineOf, overviewFacts, overviewOf, plain, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To summarize a catalog, call open_view. The view shows the summary, so write one short sentence. If the user sees no view, call search_collections without a query for the summary as text.
@@ -382,7 +382,8 @@ export function createServer(): McpServer {
       if (typeof read === "string") return fail("get_selection", read);
       const shown = read.collections.find((c) => c.id === state.collection);
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` The view is on day ${state.datetime}.` : ""}`);
+      const description = plain(shown.detail.description, 600);
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` The view is on day ${state.datetime}.` : ""}${description ? ` Description: ${description}` : ""}`);
     },
   );
 
