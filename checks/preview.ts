@@ -140,9 +140,19 @@ for (const id of Object.keys(files)) {
   routes[`/c/${id}`] = { id, extent: { temporal: { interval: [["2020-01-01T00:00:00Z", null]] } }, links: [{ rel: "items", href: `/c/${id}/items` }] };
 }
 const asked: string[] = [];
+const registered: { collections: string[]; datetime: string }[] = [];
 const catalog = http.createServer((req, res) => {
   const url = new URL(req.url ?? "", "http://x");
   asked.push(url.pathname + url.search);
+  if (url.pathname === "/tiler/searches/register" && req.method === "POST") {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    return req.on("end", () => {
+      const search = JSON.parse(body);
+      registered.push(search);
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: `s${search.datetime.slice(0, 10).replaceAll("-", "")}` }));
+    });
+  }
   const busyArea = url.pathname === "/c/crowded/items" && url.searchParams.has("bbox");
   if (url.pathname === "/c/busy" || url.pathname === "/c/slow/items" || busyArea) return res.writeHead(503, { "retry-after": "0" }).end();
   if (url.searchParams.get("url") === `${web}/dropped.tif`) return res.writeHead(200, { "content-type": "application/json" }).write("{", () => res.destroy());
@@ -165,7 +175,7 @@ const catalog = http.createServer((req, res) => {
 });
 await new Promise<void>((resolve) => catalog.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${(catalog.address() as { port: number }).port}`;
-const tiler = "https://tiler.example/raster";
+const tiler = `${base}/tiler`;
 const preview = (id: string, datetime?: string, bbox?: number[]) => previewFor(base, `${base}/c/${id}`, id, datetime, bbox, { tiler });
 const fromFile = (id: string, datetime?: string) => previewFor(base, `${base}/c/${id}`, id, datetime, undefined, { tiler: `${base}/tiler`, fromFile: true });
 const statisticsAsked = () => asked.filter((a) => a.startsWith("/tiler/")).map((a) => new URLSearchParams(a.split("?")[1]).get("url"));
@@ -174,10 +184,11 @@ try {
   const drawn = await preview("no2", "2030-01-15", [0, 0, 1, 1]);
   assert.ok(drawn.available);
   const tiles = new URL(drawn.tiles.replace(/\{(\w)\}/g, "$1"));
-  assert.equal(`${tiles.origin}${tiles.pathname}`, `${tiler}/collections/no2/tiles/WebMercatorQuad/z/x/y`, "tiles come from the chosen tiler");
+  assert.equal(`${tiles.origin}${tiles.pathname}`, `${tiler}/searches/s20230901/tiles/WebMercatorQuad/z/x/y`, "tiles come from a search registered on the chosen tiler");
+  assert.deepEqual(registered.at(-1), { collections: ["no2"], datetime: "2023-09-01T00:00:00Z/2023-09-01T23:59:59Z" }, "the search holds the collection and the drawn day");
   assert.deepEqual(
     [...tiles.searchParams],
-    [["assets", "cog_default"], ["rescale", "0,1"], ["colormap_name", "rdbu_r"], ["asset_bidx", "cog_default|1"], ["datetime", "2023-09-01T00:00:00Z/2023-09-01T23:59:59Z"]],
+    [["assets", "cog_default"], ["rescale", "0,1"], ["colormap_name", "rdbu_r"], ["asset_bidx", "cog_default|1"]],
     "only known render settings pass, huge values are dropped",
   );
   assert.deepEqual(
@@ -222,7 +233,7 @@ try {
 
   const inRange = await preview("ranged", "2021-10-01");
   assert.ok(inRange.available);
-  assert.equal(new URL(inRange.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.get("datetime"), "2021-10-01T00:00:00Z/2021-10-01T23:59:59Z");
+  assert.equal(registered.at(-1)?.datetime, "2021-10-01T00:00:00Z/2021-10-01T23:59:59Z");
   assert.deepEqual(
     [inRange.datetime, inRange.dates, inRange.notes, inRange.item],
     ["2021-10-01", ["2021-08-15", "2021-10-21"], ["The map shows item fire, which covers 2021-08-15 to 2021-10-21."], "fire"],
@@ -262,6 +273,11 @@ try {
     reason: "The catalog gives no display settings for this collection, so the tiler cannot colour it.",
   });
   assert.deepEqual(await previewFor(base, `${base}/c/no2`, "other", undefined, undefined, { tiler }), { available: false, reason: "The catalog did not return this collection." });
+  assert.deepEqual(
+    await previewFor(base, `${base}/c/no2`, "no2", undefined, undefined, { tiler: `${base}/down` }),
+    { available: false, reason: "The shared tiler is busy or did not answer in time. Try again in a few minutes." },
+    "a tiler that does not register the search draws nothing",
+  );
   assert.deepEqual(
     await preview("fenced"),
     { available: false, reason: `The collection lists its items at an address ${NOT_ALLOWED}.` },
@@ -364,21 +380,21 @@ try {
   const area = () => preview("no2", "2021-01-15", [1, 2, 3, 4]);
   const start = asked.length;
   const [first, together] = await Promise.all([area(), area()]);
-  assert.equal(asked.length - start, 3, "calls that arrive together share one read of the record, the day and the area");
+  assert.equal(asked.length - start, 4, "calls that arrive together share one read of the record, the day and the area, and one search");
   assert.deepEqual(together, first);
   assert.deepEqual(await area(), first);
   assert.deepEqual([await fromFile("one"), await preview("busy")], [one, { available: false, reason: TRY_LATER }]);
-  assert.equal(asked.length - start, 3, "repeated previews ask neither the catalog nor the tiler, and a busy answer is held too");
+  assert.equal(asked.length - start, 4, "repeated previews ask neither the catalog nor the tiler, and a busy answer is held too");
   await preview("no2", "2021-01-16", [1, 2, 3, 4]);
   await preview("no2", "2021-01-15", [1, 2, 3, 5]);
-  assert.equal(asked.length - start, 9, "another day or area is read");
+  assert.equal(asked.length - start, 12, "another day or area is read");
 
   const realNow = Date.now;
   routes["/c/no2"] = { ...periodic("no2"), renders: { dashboard: { ...render, colormap_name: "viridis" } } };
   try {
     Date.now = () => realNow() + 6 * 60_000;
     assert.deepEqual(await preview("busy"), { available: false, reason: TRY_LATER });
-    assert.ok(asked.length - start > 9, "a busy answer is asked again after a while");
+    assert.ok(asked.length - start > 12, "a busy answer is asked again after a while");
     const kept = await area();
     assert.equal(kept.available && kept.colormap, "rdbu_r", "a preview is kept longer");
     Date.now = () => realNow() + 61 * 60_000;
