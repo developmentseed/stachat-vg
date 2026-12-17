@@ -62,7 +62,7 @@ assert.equal(dayNote("2021-01-15", "2021-01-15"), null, "no note when the day is
 assert.equal(dayNote(undefined, "2023-09-01"), null, "no note when no day was asked");
 
 const september = { bbox: [-83.36, 34.16, 0, -64.98, 48.61, 100], ...month("2023-09-01", "2023-09-30") };
-const render = { assets: ["cog_default"], rescale: [[0, 1]], colormap_name: "rdbu_r", url: "https://evil.example/x.tif", expression: huge, title: "t" };
+const render = { assets: ["cog_default"], rescale: [[0, 1]], colormap_name: "rdbu_r", asset_bidx: "cog_default|1", url: "https://evil.example/x.tif", expression: huge, title: "t" };
 const periodic = (id: string) => ({
   id,
   renders: { dashboard: render },
@@ -177,7 +177,7 @@ try {
   assert.equal(`${tiles.origin}${tiles.pathname}`, `${tiler}/collections/no2/tiles/WebMercatorQuad/z/x/y`, "tiles come from the chosen tiler");
   assert.deepEqual(
     [...tiles.searchParams],
-    [["assets", "cog_default"], ["rescale", "0,1"], ["colormap_name", "rdbu_r"], ["datetime", "2023-09-01T00:00:00Z/2023-09-01T23:59:59Z"]],
+    [["assets", "cog_default"], ["rescale", "0,1"], ["colormap_name", "rdbu_r"], ["asset_bidx", "cog_default|1"], ["datetime", "2023-09-01T00:00:00Z/2023-09-01T23:59:59Z"]],
     "only known render settings pass, huge values are dropped",
   );
   assert.deepEqual(
