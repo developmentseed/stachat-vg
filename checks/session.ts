@@ -241,6 +241,10 @@ try {
     const viewPreview = await call("preview_collection", { session: fire.session, id: "fire", datetime: state.datetime, bbox: state.bbox });
     assert.equal((viewPreview.structuredContent as { datetime: string }).datetime, "2021-08-15");
     assert.equal(requests, beforeView, "the view's preview of the same change reads no catalog again");
+    await call("report_selection", { session: fire.session });
+    const picked = await call("report_selection", { session: fire.session, collection: "fire" });
+    assert.deepEqual(picked.structuredContent, { datetime: "2021-08-15" }, "the view learns the day it saved, so it does not take it for a day from the chat");
+    assert.match(text(await call("get_selection", { session: fire.session })), /The view is on day 2021-08-15\.$/, "a pick in the view saves the day the map draws");
   } finally {
     globalThis.fetch = realFetch;
   }

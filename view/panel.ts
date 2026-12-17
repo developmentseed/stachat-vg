@@ -189,6 +189,8 @@ export async function pick(c: Collection, byChat = false) {
   el("picked").textContent = `Picked ${c.title}. Saving it for the chat…`;
   const saved = await report(c.id);
   if (pickedId !== c.id) return;
+  const day = z.object({ datetime: z.string() }).safeParse(saved?.structuredContent).data?.datetime;
+  if (day) wanted.datetime = day;
   el("picked").textContent =
     saved && !saved.isError
       ? `Picked ${c.title}. The chat can see it now.`
