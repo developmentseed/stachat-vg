@@ -76,7 +76,7 @@ const isWebUrl = (href: string) => {
 };
 
 let previews = 0;
-export let wanted: { datetime?: string; bbox?: number[] } = {};
+export let wanted: { datetime?: string; bbox?: number[]; compare?: string } = {};
 export let view: Listing | undefined;
 export let pickedId = "";
 const rows = new Map<string, HTMLButtonElement>();
@@ -122,20 +122,36 @@ function clearPreview() {
 
 const num = (n: number) => (Math.abs(n) >= 1e5 ? n.toExponential(1) : String(n));
 
+function withScaleOf(source: string, target: string) {
+  const [path, query] = target.split("?");
+  const params = new URLSearchParams(query);
+  params.delete("rescale");
+  for (const scale of new URLSearchParams(source.split("?")[1]).getAll("rescale")) params.append("rescale", scale);
+  return `${path}?${params}`;
+}
+
 export async function preview(c: Collection) {
   const refocus = el("preview").contains(document.activeElement);
   clearPreview();
   const asked = previews;
   el("preview").replaceChildren(node("p", "Loading the map…", "hint"));
-  const result = await app.callServerTool({ name: "preview_collection", arguments: { session, id: c.id, ...wanted } }).catch(() => null);
+  const { compare, ...main } = wanted;
+  const draw = (datetime = main.datetime) =>
+    app
+      .callServerTool({ name: "preview_collection", arguments: { session, id: c.id, ...main, datetime } })
+      .catch(() => null)
+      .then((result) => Preview.safeParse(result?.structuredContent).data);
+  const [p, q] = await Promise.all([draw(), compare ? draw(compare) : undefined]);
   if (asked !== previews) return;
-  const p = Preview.safeParse(result?.structuredContent).data;
   if (!p?.available || !p.tiles.startsWith(TILER)) {
     const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? "Could not load the map.");
     return void el("preview").replaceChildren(node("p", why, "hint"));
   }
   const bounds = boundsOf(p.bounds);
-  showTiles(p.tiles, bounds);
+  const swiped = q?.available && q.tiles.startsWith(TILER);
+  const sides = [p, ...(swiped ? [{ ...q, tiles: withScaleOf(p.tiles, q.tiles) }] : [])].sort((a, b) => a.datetime.localeCompare(b.datetime));
+  const [left, right] = sides;
+  showTiles(left.tiles, bounds, right && { url: right.tiles, days: [left.datetime, right.datetime] });
   if (bounds) showOutline(p.bounds, p.dashed, p.dashed && !wanted.bbox);
   const day = document.createElement("input");
   day.type = "date";
@@ -165,7 +181,8 @@ export async function preview(c: Collection) {
     legend.append(num(p.range[0]), scale, num(p.range[1]));
     parts.push(legend);
   }
-  el("preview").replaceChildren(...parts, ...p.notes.map((n) => node("p", n, "hint")));
+  const notes = compare && !swiped ? [...p.notes, `Could not draw ${compare} to compare.${q?.available === false ? ` ${q.reason}` : ""}`] : p.notes;
+  el("preview").replaceChildren(...parts, ...notes.map((n) => node("p", n, "hint")));
   if (refocus) day.focus();
 }
 
