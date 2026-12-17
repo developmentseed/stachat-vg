@@ -4,7 +4,7 @@ import { MarkerClusterGroup } from "leaflet.markercluster";
 import { cornersOf } from "./bbox.ts";
 
 const map = L.map("map", { minZoom: 1 });
-export const showWorld = () => map.setView([20, 0], 1);
+export const showWorld = () => map.setView([20, 0], 1, { animate: false });
 showWorld();
 // A translate3d tile is its own compositor layer with antialiased edges that the tile overlap in view.css cannot close: https://github.com/Leaflet/Leaflet/pull/10471
 const flatTile = ({ tile }: L.TileEvent) => {
@@ -82,7 +82,8 @@ export function showOutline(bbox: number[] | null, dashed = false, zoom = true) 
 
 export const hideOutline = () => void outline.remove();
 
-export const fit = (bounds: L.LatLngBounds) => map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
+// Leaflet starts an animated zoom on the next frame and a later move cannot cancel it, so two moves in one turn would end on the first: https://github.com/Leaflet/Leaflet/blob/v1.9.4/src/map/Map.js#L1676
+export const fit = (bounds: L.LatLngBounds, maxZoom = 8) => map.fitBounds(bounds, { padding: [40, 40], maxZoom, animate: false });
 
 const rightPane = map.createPane("right");
 rightPane.style.zIndex = "250";

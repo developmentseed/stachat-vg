@@ -49,15 +49,15 @@ async function apply(state: ViewState) {
   const openCollection = shown.collections.find((x) => x.id === open);
   if (c && chose) void pick(c, true);
   else if (openCollection && !back && (day || moved || compared)) void preview(openCollection);
-  const bounds = moved ? boundsOf(state.bbox) : undefined;
-  if (bounds) fit(bounds);
+  const bounds = moved || chose ? boundsOf(state.bbox) : undefined;
+  if (bounds) fit(bounds, 12);
   const changes = [
     switched && `switched to ${shown.catalog.title}`,
     back && "went back to the list",
     chose && `chose ${c?.title ?? `${state.collection}, which is not in this list`}`,
     day && `set the day to ${state.datetime}`,
     compared && !back && (state.compare ? `compared with ${state.compare.datetime}` : "ended the compare"),
-    bounds && "moved the map",
+    moved && bounds && "moved the map",
   ].filter(Boolean);
   if (changes.length) el("picked").textContent = `The chat ${changes.join(", ")}.`;
 }
