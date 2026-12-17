@@ -123,7 +123,7 @@ h1 {
   pointer-events: auto;
 }
 
-.swipe input:focus-visible {
+.swipe input:focus {
   outline: none;
 }
 
