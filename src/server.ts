@@ -86,7 +86,7 @@ async function send(tool: "show_collection" | "show_list", session: string, cata
   const sameItem = preview?.available && other?.available && (preview.datetime === other.datetime || (!!preview.item && preview.item === other.item));
   const theirs = other?.available ? other.notes : undefined;
   const notes = [
-    ...said.map((n) => (!theirs || theirs.includes(n) ? n : `Day ${datetime}: ${n}`)),
+    ...said.map((n) => (!theirs || theirs.includes(n) ? n : `Day ${datetime ?? state.datetime}: ${n}`)),
     ...(other?.available ? other.notes.filter((n) => !said.includes(n)).map((n) => `Day ${compared}: ${n}`) : other ? [`The compare day: ${other.reason}`] : []),
     ...(sameItem ? ["Both days draw the same item, so the swipe shows no change. Pick two days in different items from the collection's dates."] : []),
   ]
