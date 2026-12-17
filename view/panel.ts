@@ -177,7 +177,7 @@ export async function preview(c: Collection) {
     void preview(c);
     void report(c.id, value);
   });
-  const shownDay = () => (el("day") as HTMLInputElement).value;
+  const shownDay = () => (el("day") as HTMLInputElement).value || p.datetime;
   const compareWith = (value: string | null) => {
     wanted.datetime = shownDay();
     wanted.compare = value ?? undefined;

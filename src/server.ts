@@ -61,6 +61,8 @@ function fail(tool: Tool, text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
 
+const compareOn = (datetime?: string | null) => (datetime === null ? null : datetime ? { datetime } : undefined);
+
 const previewIn = (catalog: Catalog, href: string, id: string, datetime?: string, bbox?: number[]) =>
   previewFor(catalog.url, href, id, datetime, bbox, { fromFile: catalog.url !== DEFAULT_CATALOG.url });
 
@@ -232,8 +234,7 @@ export function createServer(): McpServer {
         }
       }
       const href = (datetime || compare_datetime) && typeof read !== "string" ? read?.collections.find((c) => c.id === id)?.href : undefined;
-      const compare = compare_datetime === null ? null : compare_datetime ? { datetime: compare_datetime } : undefined;
-      return send("show_collection", session, catalog, { collection, datetime, bbox, compare }, href);
+      return send("show_collection", session, catalog, { collection, datetime, bbox, compare: compareOn(compare_datetime) }, href);
     },
   );
 
@@ -280,8 +281,7 @@ export function createServer(): McpServer {
           return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
         }
       }
-      const compare = compare_datetime === null ? null : compare_datetime ? { datetime: compare_datetime } : undefined;
-      await changeSession(session, { collection: collection ?? null, datetime, compare });
+      await changeSession(session, { collection: collection ?? null, datetime, compare: compareOn(compare_datetime) });
       return reply("report_selection", "saved");
     },
   );
