@@ -134,7 +134,7 @@ export function createServer(): McpServer {
         .slice(0, 6)
         .map((h) => h.c);
       if (hits.length === 0) {
-        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try the name of the measured variable, such as 'no2' or 'precipitation'.${read.notes}`);
+        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try another name for the measured variable.${read.notes}`);
       }
       return reply(
         "search_collections",
