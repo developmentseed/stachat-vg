@@ -181,6 +181,22 @@ async function fileTiles(item: unknown, base: string, tiler: string) {
     : `The collection's file is at an address ${NOT_ALLOWED}, so the shared tiler is not given it.`;
 }
 
+// The tiler's collection tiles refuse the colour scales it adds, such as `nlcd`, its search tiles take them: https://github.com/NASA-IMPACT/veda-backend/blob/c9050fb0851964c95febc8c60f1bd8449e5feab1/raster_api/runtime/src/app.py
+async function registerSearch(tiler: string, collection: string, datetime: string) {
+  try {
+    const res = await request(`${tiler}/searches/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ collections: [collection], datetime }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const id = str(field(await res.json(), "id"));
+    return res.ok && /^\w{1,64}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readPreview(
   catalog: string,
   href: string,
@@ -253,8 +269,9 @@ async function readPreview(
     };
   }
   if (!drawn) return { available: false, reason: "The collection gives no dates to preview." };
+  const search = await registerSearch(tiler, id, `${drawn}T00:00:00Z/${drawn}T23:59:59Z`);
+  if (!search) return { available: false, reason: "The shared tiler is busy or did not answer in time. Try again in a few minutes." };
   const params = renderParams(render as Record<string, unknown>);
-  params.set("datetime", `${drawn}T00:00:00Z/${drawn}T23:59:59Z`);
   const range = list(field(render, "rescale")).flat().slice(0, 2);
   const colormap = str(field(render, "colormap_name"));
   const dashed = !!collectionBox && !!itemBox && !contains(widened(collectionBox), itemBox);
@@ -266,7 +283,7 @@ async function readPreview(
   ].filter((n) => typeof n === "string");
   return {
     available: true,
-    tiles: `${tiler}/collections/${encodeURIComponent(id)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
+    tiles: `${tiler}/searches/${search}/tiles/WebMercatorQuad/{z}/{x}/{y}?${params}`,
     datetime: drawn,
     dates: span || !listed.length ? [] : [...new Set([...listed, ...[start, end].filter((d) => d !== null)])].sort(),
     span: span && [span[0], drawn > span[1] ? drawn : span[1]],
