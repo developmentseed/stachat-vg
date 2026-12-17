@@ -22,6 +22,14 @@ Last checked 2026-12-03.
 
 A prompt to sign in again means the address no longer answers. Remove the connector and add it at the current address.
 
+## ChatGPT
+
+Last checked 2026-12-17.
+
+1. Open [plugins](https://chatgpt.com/plugins)
+2. Select `Add` > `Add custom MCP server`
+3. Fill out the form, including the MCP server address & `No authentication` option, and accept the terms
+
 ## VS Code with GitHub Copilot
 
 Last checked 2026-12-14, against the [VS Code MCP servers guide](https://code.visualstudio.com/docs/copilot/customization/mcp-servers).
