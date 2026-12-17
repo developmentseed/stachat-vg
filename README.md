@@ -17,12 +17,12 @@ This is a public server with no guarantee of uptime. Its address may change or g
 ## Examples
 
 - "What datasets are in this catalog?"
-- "Find datasets about air quality"
-- "Show NO₂ over Europe on 1 September 2022"
-- "Same map, a year later"
+- "Find datasets about nitrogen dioxide"
+- "Show NO₂ over China in January 2020"
+- "Same map, February 2020"
+- "Now show Europe"
 - "Go back to the list"
 - Pick a collection on the map, then: "What does this one measure?"
-- "Which catalogs can I explore?"
 
 Starts on [NASA VEDA](https://openveda.cloud/api/stac).
 
