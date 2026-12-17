@@ -221,6 +221,13 @@ try {
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
   assert.deepEqual(await picksView.next(), { catalog: otherCatalog.url, collection: "b", datetime: "2020-03-01" }, "and the view gets b with the chat's day");
   assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { state: State }).state.collection, "b", "a reopened view comes back on the user's pick");
+  await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-03-01", compare_datetime: "2019-03-01" });
+  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-03-01, compared with day 2019-03-01\.$/, "a compare day set in the view is part of the selection");
+  await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-05-01" });
+  assert.deepEqual(unversioned(await poll(picks.session)), { catalog: otherCatalog.url, collection: "b", datetime: "2020-05-01", compare: { datetime: "2019-03-01" } }, "a new main day keeps the compare");
+  assert.equal((await call("report_selection", { session: picks.session, collection: "b", compare_datetime: "2019-02-30" })).isError, true, "a compare day that is not a date is refused");
+  await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-05-01", compare_datetime: null });
+  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-05-01\.$/, "null ends the compare");
   await call("report_selection", { session: picks.session });
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
   picksView.close();

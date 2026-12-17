@@ -263,11 +263,12 @@ export function createServer(): McpServer {
     "report_selection",
     {
       title: "Report a selection",
-      description: "Make the collection the user picked in the view, and the day they set, the session's collection and day, or clear them when they go back to the list. Called by the view.",
-      inputSchema: { session: SESSION, collection: z.string().max(200).optional(), datetime: z.iso.date().optional() },
+      description:
+        "Make the collection the user picked in the view, and the days they set, the session's collection, day and compare day, or clear them when they go back to the list. A null compare day ends the compare. Called by the view.",
+      inputSchema: { session: SESSION, collection: z.string().max(200).optional(), datetime: z.iso.date().optional(), compare_datetime: z.iso.date().nullable().optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
-    async ({ session, collection, datetime }): Promise<CallToolResult> => {
+    async ({ session, collection, datetime, compare_datetime }): Promise<CallToolResult> => {
       const state = await readSession(session);
       if (!state) return fail("report_selection", NO_SESSION);
       if (collection !== undefined) {
@@ -279,7 +280,8 @@ export function createServer(): McpServer {
           return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
         }
       }
-      await changeSession(session, { collection: collection ?? null, datetime });
+      const compare = compare_datetime === null ? null : compare_datetime ? { datetime: compare_datetime } : undefined;
+      await changeSession(session, { collection: collection ?? null, datetime, compare });
       return reply("report_selection", "saved");
     },
   );
@@ -404,7 +406,8 @@ export function createServer(): McpServer {
       if (typeof read === "string") return fail("get_selection", read);
       const shown = read.collections.find((c) => c.id === state.collection);
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${state.datetime ? ` The view is on day ${state.datetime}.` : ""}`);
+      const days = [state.datetime && `on day ${state.datetime}`, state.compare && `compared with day ${state.compare.datetime}`].filter(Boolean).join(", ");
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""}`);
     },
   );
 
