@@ -131,7 +131,8 @@ function withScaleOf(source: string, target: string) {
 }
 
 export async function preview(c: Collection) {
-  const refocus = el("preview").contains(document.activeElement);
+  const active = document.activeElement as HTMLElement | null;
+  const refocus = active && el("preview").contains(active) ? (active.dataset.next ?? (active.id || "day")) : "";
   clearPreview();
   const asked = previews;
   el("preview").replaceChildren(node("p", "Loading the map…", "hint"));
@@ -153,26 +154,52 @@ export async function preview(c: Collection) {
   const [left, right] = sides;
   showTiles(left.tiles, bounds, right && { url: right.tiles, days: [left.datetime, right.datetime] });
   if (bounds) showOutline(p.bounds, p.dashed, p.dashed && !wanted.bbox);
-  const day = document.createElement("input");
-  day.type = "date";
-  day.value = p.datetime;
   const [first, last] = p.span ?? [p.dates[0], p.dates.at(-1)];
-  day.min = first ?? "";
-  day.max = last ?? "";
-  let typing: ReturnType<typeof setTimeout> | undefined;
-  // Chromium fires change on every keystroke that leaves a valid date, so a typed year would redraw once per digit.
-  day.addEventListener("change", () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => {
-      if (!day.isConnected || !day.value) return;
-      wanted.datetime = day.value;
-      void preview(c);
-      void report(c.id, day.value);
-    }, 600);
+  const dayInput = (id: string, text: string, value: string, onDay: (value: string) => void) => {
+    const input = document.createElement("input");
+    input.type = "date";
+    input.id = id;
+    input.value = value;
+    input.min = first ?? "";
+    input.max = last ?? "";
+    let typing: ReturnType<typeof setTimeout> | undefined;
+    // Chromium fires change on every keystroke that leaves a valid date, so a typed year would redraw once per digit.
+    input.addEventListener("change", () => {
+      clearTimeout(typing);
+      typing = setTimeout(() => input.isConnected && input.value && onDay(input.value), 600);
+    });
+    const label = node("label", text, "day");
+    label.append(input);
+    return label;
+  };
+  const day = dayInput("day", "Day ", p.datetime, (value) => {
+    wanted.datetime = value;
+    void preview(c);
+    void report(c.id, value);
   });
-  const label = node("label", "Day ", "day");
-  label.append(day);
-  const parts: HTMLElement[] = [label];
+  const shownDay = () => (el("day") as HTMLInputElement).value || p.datetime;
+  const compareWith = (value: string | null) => {
+    wanted.datetime = shownDay();
+    wanted.compare = value ?? undefined;
+    void preview(c);
+    void report(c.id, wanted.datetime, value);
+  };
+  const comparing = node("p", "", "compare");
+  if (compare) {
+    const end = button("End compare", () => compareWith(null));
+    end.dataset.next = "compare-start";
+    comparing.append(dayInput("compare-day", "Compare with ", q?.available ? q.datetime : compare, compareWith), end);
+  } else {
+    const start = button("Compare with another day", () => {
+      const yearBefore = new Date(shownDay());
+      yearBefore.setUTCFullYear(yearBefore.getUTCFullYear() - 1);
+      compareWith(yearBefore.toISOString().slice(0, 10));
+    });
+    start.id = "compare-start";
+    start.dataset.next = "compare-day";
+    comparing.append(start);
+  }
+  const parts: HTMLElement[] = [day, comparing];
   if (p.colormap && p.range) {
     const scale = document.createElement("img");
     scale.src = `${TILER}colorMaps/${encodeURIComponent(p.colormap)}?format=png&width=160&height=8`;
@@ -183,7 +210,7 @@ export async function preview(c: Collection) {
   }
   const notes = compare && !swiped ? [...p.notes, `Could not draw ${compare} to compare.${q?.available === false ? ` ${q.reason}` : ""}`] : p.notes;
   el("preview").replaceChildren(...parts, ...notes.map((n) => node("p", n, "hint")));
-  if (refocus) day.focus();
+  if (refocus) (document.getElementById(refocus) ?? el("day")).focus();
 }
 
 export async function pick(c: Collection, byChat = false) {

@@ -281,6 +281,7 @@ button:focus-visible,
 }
 
 #back,
+.compare button,
 .links button {
   padding: 2px 8px;
   border: var(--border-width-regular) solid var(--color-border-primary);
@@ -291,9 +292,11 @@ button:focus-visible,
   cursor: pointer;
 }
 
+.compare,
 .links {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
 }
 
