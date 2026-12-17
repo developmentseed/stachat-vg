@@ -50,7 +50,7 @@ async function apply(state: ViewState) {
   if (c && chose) void pick(c, true);
   else if (openCollection && !back && (day || moved || compared)) void preview(openCollection);
   const bounds = moved ? boundsOf(state.bbox) : undefined;
-  if (bounds) fit(bounds);
+  if (bounds) fit(bounds, 12);
   const changes = [
     switched && `switched to ${shown.catalog.title}`,
     back && "went back to the list",
