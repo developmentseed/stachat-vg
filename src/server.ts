@@ -17,7 +17,7 @@ import {
 import { previewFor } from "./preview.ts";
 import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
 import type { Change } from "./state.ts";
-import { lineOf, overviewFacts, overviewOf, SLOW_DOWN, summaryOf } from "./summaries.ts";
+import { lineOf, overviewFacts, overviewOf, plain, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To summarize a catalog, call open_view. The view shows the summary, so write one short sentence. If the user sees no view, call search_collections without a query for the summary as text.
@@ -265,24 +265,28 @@ export function createServer(): McpServer {
     {
       title: "Report a selection",
       description:
-        "Make the collection the user picked in the view, and the days they set, the session's collection, day and compare day, or clear them when they go back to the list. A null compare day ends the compare. Called by the view.",
+        "Make the collection the user picked in the view, and the days they set or else the day the map draws for it, the session's collection, day and compare day, or clear them when they go back to the list. A null compare day ends the compare. Called by the view.",
       inputSchema: { session: SESSION, collection: z.string().max(200).optional(), datetime: z.iso.date().optional(), compare_datetime: z.iso.date().nullable().optional() },
       _meta: { ui: { visibility: ["app"] } },
     },
     async ({ session, collection, datetime, compare_datetime }): Promise<CallToolResult> => {
       const state = await readSession(session);
       if (!state) return fail("report_selection", NO_SESSION);
+      let day = datetime;
       if (collection !== undefined) {
         const catalog = await findCatalog(state.catalog);
         if (typeof catalog === "string") return fail("report_selection", catalog);
         const read = await summaryOf(catalog);
         if (typeof read === "string") return fail("report_selection", read);
-        if (!read.collections.some((c) => c.id === collection)) {
-          return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+        const href = read.collections.find((c) => c.id === collection)?.href;
+        if (!href) return fail("report_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+        if (!day) {
+          const preview = await previewIn(catalog, href, collection, state.datetime, state.bbox);
+          if (preview.available) day = preview.datetime;
         }
       }
-      await changeSession(session, { collection: collection ?? null, datetime, compare: compareOn(compare_datetime) });
-      return reply("report_selection", "saved");
+      await changeSession(session, { collection: collection ?? null, datetime: day, compare: compareOn(compare_datetime) });
+      return { ...reply("report_selection", "saved"), structuredContent: { datetime: day ?? null } };
     },
   );
 
@@ -407,7 +411,8 @@ export function createServer(): McpServer {
       const shown = read.collections.find((c) => c.id === state.collection);
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const days = [state.datetime && `on day ${state.datetime}`, state.compare && `compared with day ${state.compare.datetime}`].filter(Boolean).join(", ");
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""}`);
+      const description = plain(shown.detail.description, 600);
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""}${description ? ` Description: ${description}` : ""}`);
     },
   );
 
