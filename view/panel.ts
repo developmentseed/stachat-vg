@@ -208,7 +208,8 @@ export async function preview(c: Collection) {
     legend.append(num(p.range[0]), scale, num(p.range[1]));
     parts.push(legend);
   }
-  const notes = compare && !swiped ? [...p.notes, `Could not draw ${compare} to compare.${q?.available === false ? ` ${q.reason}` : ""}`] : p.notes;
+  const theirs = swiped ? q.notes.filter((n) => !p.notes.includes(n)).map((n) => `Compare day ${q.datetime}: ${n}`) : [];
+  const notes = compare && !swiped ? [...p.notes, `Could not draw ${compare} to compare.${q?.available === false ? ` ${q.reason}` : ""}`] : [...p.notes, ...theirs];
   el("preview").replaceChildren(...parts, ...notes.map((n) => node("p", n, "hint")));
   if (refocus) (document.getElementById(refocus) ?? el("day")).focus();
 }
