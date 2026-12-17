@@ -1,4 +1,4 @@
-type Compare = { collection?: string; datetime: string };
+type Compare = { datetime: string };
 export type ViewState = { catalog: string; collection?: string; datetime?: string; bbox?: number[]; compare?: Compare; version: number };
 export type Change = { catalog?: string; collection?: string | null; datetime?: string; bbox?: number[]; compare?: Compare | null };
 

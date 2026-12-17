@@ -9,7 +9,7 @@ const State = z.object({
   collection: z.string().optional(),
   datetime: z.string().optional(),
   bbox: z.array(z.number()).optional(),
-  compare: z.object({ collection: z.string().optional(), datetime: z.string() }).optional(),
+  compare: z.object({ datetime: z.string() }).optional(),
   version: z.number(),
 });
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
