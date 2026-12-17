@@ -15,4 +15,18 @@ assert.deepEqual(merge(shown, { catalog: "b", collection: null }), { catalog: "b
 assert.deepEqual(merge(shown, { catalog: "b" }), { catalog: "b", version: 5 }, "even when the change names no list");
 assert.deepEqual(merge(shown, { catalog: "a" }), { ...shown, version: 5 }, "reopening on the same catalog keeps everything");
 
-console.log("ok: a change merged into the view state keeps or clears the collection, day and area by the same rules the view follows");
+const compare = { datetime: "2019-03-01" };
+const comparing = { ...shown, compare };
+assert.deepEqual(merge(shown, { compare }), { ...comparing, version: 5 }, "a compare day alone adds the right side to the collection shown");
+assert.deepEqual(merge(start, { collection: "c1", compare }), { catalog: "a", collection: "c1", compare, version: 1 }, "a pick can start a compare");
+assert.deepEqual(merge(start, { compare }), { catalog: "a", version: 1 }, "no collection, no compare");
+assert.deepEqual(merge(comparing, { datetime: "2021-01-01" }), { ...comparing, datetime: "2021-01-01", version: 5 }, "a day alone keeps the compare");
+assert.deepEqual(merge(comparing, { bbox: [2, 2, 3, 3] }), { ...comparing, bbox: [2, 2, 3, 3], version: 5 }, "an area alone keeps the compare");
+assert.deepEqual(merge(comparing, { collection: "c1" }), { ...comparing, version: 5 }, "naming the same collection keeps the compare");
+assert.deepEqual(merge(comparing, { collection: "c2" }), { ...shown, collection: "c2", version: 5 }, "another collection ends the compare");
+assert.deepEqual(merge(comparing, { collection: "c2", compare }), { ...comparing, collection: "c2", version: 5 }, "unless the change starts one on it");
+assert.deepEqual(merge(comparing, { compare: null }), { ...shown, version: 5 }, "null ends the compare");
+assert.deepEqual(merge(comparing, { collection: null }), { catalog: "a", version: 5 }, "back to the list ends the compare");
+assert.deepEqual(merge(comparing, { catalog: "b" }), { catalog: "b", version: 5 }, "a catalog switch ends the compare");
+
+console.log("ok: a change merged into the view state keeps or clears the collection, day, area and compare day by the same rules the view follows");

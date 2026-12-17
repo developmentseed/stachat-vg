@@ -61,7 +61,7 @@ assert.equal(dayNote("2030-01-15", "2023-09-01"), "No data for 2030-01-15, so th
 assert.equal(dayNote("2021-01-15", "2021-01-15"), null, "no note when the day is drawn as asked");
 assert.equal(dayNote(undefined, "2023-09-01"), null, "no note when no day was asked");
 
-const september = { bbox: [-83.36, 34.16, 0, -64.98, 48.61, 100], ...month("2023-09-01", "2023-09-30") };
+const september = { id: "no2-2023-09", bbox: [-83.36, 34.16, 0, -64.98, 48.61, 100], ...month("2023-09-01", "2023-09-30") };
 const render = { assets: ["cog_default"], rescale: [[0, 1]], colormap_name: "rdbu_r", asset_bidx: "cog_default|1", url: "https://evil.example/x.tif", expression: huge, title: "t" };
 const periodic = (id: string) => ({
   id,
@@ -192,6 +192,7 @@ try {
       dashed: true,
       range: [0, 1],
       colormap: "rdbu_r",
+      item: "no2-2023-09",
       notes: [
         "No data for 2030-01-15, so the map shows 2023-09-01.",
         "The catalog's area for this collection does not hold its items, so the map uses the first item's area, shown dashed.",
@@ -215,6 +216,7 @@ try {
   assert.deepEqual(listedDrawn.dates, ["2000-01-01", "2010-01-01"], "listed dates that are not days are dropped");
   assert.equal(listedDrawn.colormap, null, "a colormap name that is not a plain word is dropped");
   assert.equal(listedDrawn.range, null);
+  assert.equal(listedDrawn.item, null, "a listed day names no item, two such days draw the same only on the same day");
   const newest = await preview("listed");
   assert.equal(newest.available && newest.datetime, "2010-01-01", "no day draws the newest listed date");
 
@@ -222,9 +224,9 @@ try {
   assert.ok(inRange.available);
   assert.equal(new URL(inRange.tiles.replace(/\{(\w)\}/g, "$1")).searchParams.get("datetime"), "2021-10-01T00:00:00Z/2021-10-01T23:59:59Z");
   assert.deepEqual(
-    [inRange.datetime, inRange.dates, inRange.notes],
-    ["2021-10-01", ["2021-08-15", "2021-10-21"], ["The map shows item fire, which covers 2021-08-15 to 2021-10-21."]],
-    "a day inside an item's range is drawn as asked, says the range, and the picker reaches the range's end",
+    [inRange.datetime, inRange.dates, inRange.notes, inRange.item],
+    ["2021-10-01", ["2021-08-15", "2021-10-21"], ["The map shows item fire, which covers 2021-08-15 to 2021-10-21."], "fire"],
+    "a day inside an item's range is drawn as asked, says the range and its item, and the picker reaches the range's end",
   );
   const pastRange = await preview("ranged", "2022-06-01");
   assert.deepEqual(
@@ -286,6 +288,7 @@ try {
     dashed: true,
     range: null,
     colormap: null,
+    item: "rgb-item",
     notes: [
       "No data for 2020-06-01, so the map shows 2020-05-05.",
       "Shows one file of this collection (True colour, item rgb-item) through the shared tiler, in the colours stored in it. It is not the whole collection.",

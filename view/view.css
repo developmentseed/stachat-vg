@@ -53,6 +53,88 @@ h1 {
   mix-blend-mode: normal;
 }
 
+.swipe {
+  position: absolute;
+  inset: 0;
+  z-index: 700;
+  pointer-events: none;
+}
+
+.swipe::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: var(--swipe-x);
+  width: 2px;
+  margin-left: -1px;
+  background: #ffffff;
+  box-shadow: 0 0 2px #000000;
+}
+
+.swipe span {
+  position: absolute;
+  top: 8px;
+  padding: 2px 6px;
+  border-radius: var(--border-radius-sm);
+  background: var(--color-background-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.swipe span:first-child {
+  right: calc(100% - var(--swipe-x) + 8px);
+}
+
+.swipe span + span {
+  left: calc(var(--swipe-x) + 8px);
+}
+
+/* A range thumb travels inside the track, so the input is one thumb wider than the map to keep the thumb on the divide. */
+.swipe input {
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  width: calc(100% + 24px);
+  margin: 0;
+  appearance: none;
+  background: none;
+  pointer-events: none;
+}
+
+.swipe input::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 40px;
+  border: var(--border-width-regular) solid var(--color-border-primary);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-background-primary);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.swipe input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 24px;
+  height: 40px;
+  border: var(--border-width-regular) solid var(--color-border-primary);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-background-primary);
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.swipe input:focus-visible {
+  outline: none;
+}
+
+.swipe input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--color-ring-primary);
+}
+
+.swipe input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--color-ring-primary);
+}
+
 #panel {
   display: flex;
   flex-direction: column;

@@ -18,6 +18,7 @@ type Preview =
       dashed: boolean;
       range: number[] | null;
       colormap: string | null;
+      item: string | null;
       notes: string[];
     }
   | { available: false; reason: string };
@@ -247,6 +248,7 @@ async function readPreview(
       dashed: true,
       range: file.range,
       colormap: file.colormap,
+      item: plain(field(fileItem, "id"), 100) || null,
       notes: [dayNote(datetime, shown), ...file.notes, ...areaNote].filter((n) => typeof n === "string"),
     };
   }
@@ -272,6 +274,7 @@ async function readPreview(
     dashed,
     range: range.length === 2 && range.every(Number.isFinite) ? (range as number[]) : null,
     colormap: /^[\w-]{1,40}$/.test(colormap) ? colormap : null,
+    item: span || covered ? plain(field(datetime ? before : item, "id"), 100) || null : null,
     notes,
   };
 }

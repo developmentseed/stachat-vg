@@ -49,7 +49,7 @@ const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   (await client.callTool({ name, arguments: args })) as CallToolResult;
-type State = { catalog: string; collection?: string; datetime?: string; bbox?: number[]; version: number };
+type State = { catalog: string; collection?: string; datetime?: string; bbox?: number[]; compare?: { datetime: string }; version: number };
 const poll = async (session: string, seen?: number) => (await call("poll_view", { session, seen })).structuredContent as State;
 const unversioned = ({ version, ...rest }: State) => rest;
 
@@ -241,6 +241,14 @@ try {
     const viewPreview = await call("preview_collection", { session: fire.session, id: "fire", datetime: state.datetime, bbox: state.bbox });
     assert.equal((viewPreview.structuredContent as { datetime: string }).datetime, "2021-08-15");
     assert.equal(requests, beforeView, "the view's preview of the same change reads no catalog again");
+    const swipeView = follow(fire.session);
+    const swiped = text(await call("show_collection", { session: fire.session, compare_datetime: "2021-09-20" }));
+    assert.match(swiped, /^The view is on Fires test, collection fire, day 2021-08-15, swiped against day 2021-08-15\. .*Both days draw the same item.+ Write one short sentence\.$/, "a compare day names both days drawn and warns when they draw the same item");
+    assert.equal(swiped.match(/Shows one file/g)?.length, 1, "a note both sides share is said once");
+    assert.deepEqual(await swipeView.next(), { catalog: fires.url, collection: "fire", datetime: "2021-09-10", compare: { datetime: "2021-09-20" } }, "the view gets the days asked for, it draws them itself");
+    assert.match(text(await call("show_collection", { session: fire.session, compare_datetime: null })), /^The view is on Fires test, collection fire\. Write/, "null ends the compare");
+    assert.deepEqual(await swipeView.next(), { catalog: fires.url, collection: "fire", datetime: "2021-09-10" }, "and the view gets one day again");
+    swipeView.close();
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -68,6 +68,7 @@ async function send(tool: "show_collection" | "show_list", session: string, cata
   const state = await changeSession(session, { ...change, catalog: catalog.url });
   const { collection, version } = state;
   const drawing = href && collection ? previewIn(catalog, href, collection, state.datetime, state.bbox) : undefined;
+  const comparing = href && collection && state.compare ? previewIn(catalog, href, collection, state.compare.datetime, state.bbox) : undefined;
   const seen = await seenBy(session, version);
   if (seen === null) {
     return fail(
@@ -75,11 +76,28 @@ async function send(tool: "show_collection" | "show_list", session: string, cata
       `No view in this chat is listening. Call open_view once with session "${session}", it opens on this change. If that fails too, do not open more views. Tell the user the view in this app cannot follow the chat.`,
     );
   }
-  const preview = await drawing;
+  const [preview, other] = await Promise.all([drawing, comparing]);
   const { bbox } = change;
   const datetime = preview?.available ? preview.datetime : change.datetime;
-  const notes = (preview?.available ? preview.notes : preview ? [preview.reason] : []).map((n) => ` ${n}`).join("");
-  const shown = [catalog.title, collection ? `collection ${collection}` : "its list of collections", datetime && `day ${datetime}`, bbox && `zoomed to [${bbox.join(", ")}]`].filter(Boolean).join(", ");
+  const compared = other?.available ? other.datetime : state.compare?.datetime;
+  const said = preview?.available ? preview.notes : preview ? [preview.reason] : [];
+  const sameItem = preview?.available && other?.available && (preview.datetime === other.datetime || (!!preview.item && preview.item === other.item));
+  const notes = [
+    ...said,
+    ...(other?.available ? other.notes.filter((n) => !said.includes(n)) : other ? [`The compare day: ${other.reason}`] : []),
+    ...(sameItem ? ["Both days draw the same item, so the swipe shows no change. Pick two days in different items from the collection's dates."] : []),
+  ]
+    .map((n) => ` ${n}`)
+    .join("");
+  const shown = [
+    catalog.title,
+    collection ? `collection ${collection}` : "its list of collections",
+    datetime && `day ${datetime}`,
+    compared && `swiped against day ${compared}`,
+    bbox && `zoomed to [${bbox.join(", ")}]`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   if (seen < version) {
     return reply(
       tool,
@@ -186,32 +204,36 @@ export function createServer(): McpServer {
     {
       title: "Show a collection on the map",
       description:
-        "Draw a collection on the map of the chat's open view, instead of opening a new view. Give a collection id from search_collections, with a day and an area to zoom to when the user named them. To change only the day or the area of the collection already shown, leave the collection out.",
+        "Draw a collection on the map of the chat's open view, instead of opening a new view. Give a collection id from search_collections, with a day and an area to zoom to when the user named them. To change only the day or the area of the collection already shown, leave the collection out. To compare two days with a swipe, add compare_datetime.",
       inputSchema: {
         session: SESSION,
         collection: z.string().max(200).optional().describe("Collection id from search_collections. Leave out to keep the one shown"),
         datetime: z.iso.date().optional().describe("Day to show, YYYY-MM-DD"),
+        compare_datetime: z.iso.date().nullable().optional().describe("Second day to swipe against, YYYY-MM-DD. null ends the compare"),
         bbox: BBOX.optional().describe("[west, south, east, north] to zoom to, from your own knowledge"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ session, collection, datetime, bbox }): Promise<CallToolResult> => {
+    async ({ session, collection, datetime, compare_datetime, bbox }): Promise<CallToolResult> => {
       const state = await readSession(session);
       if (!state) return fail("show_collection", NO_SESSION);
-      if (!collection && !datetime && !bbox) return fail("show_collection", "Give what changes: a collection, datetime or bbox. To go back to the list, call show_list.");
+      if (!collection && !datetime && !bbox && compare_datetime === undefined) {
+        return fail("show_collection", "Give what changes: a collection, datetime, compare_datetime or bbox. To go back to the list, call show_list.");
+      }
       const id = collection ?? state.collection;
       if (!id) return fail("show_collection", "No collection is shown in the view. Give the collection with the day or area.");
       const catalog = await findCatalog(state.catalog);
       if (typeof catalog === "string") return fail("show_collection", catalog);
-      const read = collection || datetime ? await summaryOf(catalog) : null;
+      const read = collection || datetime || compare_datetime ? await summaryOf(catalog) : null;
       if (collection) {
         if (typeof read === "string") return fail("show_collection", read);
         if (!read?.collections.some((c) => c.id === collection)) {
           return fail("show_collection", read?.refused ? SLOW_DOWN : `${catalog.title} has no collection "${collection}". Call search_collections for its ids.`);
         }
       }
-      const href = datetime && typeof read !== "string" ? read?.collections.find((c) => c.id === id)?.href : undefined;
-      return send("show_collection", session, catalog, { collection, datetime, bbox }, href);
+      const href = (datetime || compare_datetime) && typeof read !== "string" ? read?.collections.find((c) => c.id === id)?.href : undefined;
+      const compare = compare_datetime === null ? null : compare_datetime ? { datetime: compare_datetime } : undefined;
+      return send("show_collection", session, catalog, { collection, datetime, bbox, compare }, href);
     },
   );
 

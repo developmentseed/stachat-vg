@@ -9,6 +9,7 @@ const State = z.object({
   collection: z.string().optional(),
   datetime: z.string().optional(),
   bbox: z.array(z.number()).optional(),
+  compare: z.object({ collection: z.string().optional(), datetime: z.string() }).optional(),
   version: z.number(),
 });
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -40,12 +41,14 @@ async function apply(state: ViewState) {
   const chose = !!state.collection && state.collection !== open;
   const day = !!state.datetime && state.datetime !== wanted.datetime;
   const moved = !!state.bbox && String(state.bbox) !== String(wanted.bbox);
+  const compared = state.compare?.datetime !== wanted.compare;
   wanted.datetime = state.datetime;
   wanted.bbox = state.bbox;
+  wanted.compare = state.compare?.datetime;
   const c = shown.collections.find((x) => x.id === state.collection);
   const openCollection = shown.collections.find((x) => x.id === open);
   if (c && chose) void pick(c, true);
-  else if (openCollection && !back && (day || moved)) void preview(openCollection);
+  else if (openCollection && !back && (day || moved || compared)) void preview(openCollection);
   const bounds = moved ? boundsOf(state.bbox) : undefined;
   if (bounds) fit(bounds);
   const changes = [
@@ -53,6 +56,7 @@ async function apply(state: ViewState) {
     back && "went back to the list",
     chose && `chose ${c?.title ?? `${state.collection}, which is not in this list`}`,
     day && `set the day to ${state.datetime}`,
+    compared && !back && (state.compare ? `compared with ${state.compare.datetime}` : "ended the compare"),
     bounds && "moved the map",
   ].filter(Boolean);
   if (changes.length) el("picked").textContent = `The chat ${changes.join(", ")}.`;

@@ -84,14 +84,49 @@ export const hideOutline = () => void outline.remove();
 
 export const fit = (bounds: L.LatLngBounds) => map.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
 
-export function showTiles(url: string, bounds: L.LatLngBounds | undefined) {
-  const inOneWorld = bounds && bounds.getEast() <= 180;
-  tiles = L.tileLayer(url, { bounds: inOneWorld ? bounds : undefined, maxZoom: 16, opacity: 0.85 })
+const rightPane = map.createPane("right");
+rightPane.style.zIndex = "250";
+const swipe = document.createElement("div");
+swipe.className = "swipe";
+swipe.hidden = true;
+const [leftDay, rightDay] = ["left", "right"].map(() => swipe.appendChild(document.createElement("span")));
+const slider = swipe.appendChild(document.createElement("input"));
+slider.type = "range";
+L.DomEvent.disableClickPropagation(swipe);
+map.getContainer().append(swipe);
+let rightTiles: L.TileLayer | undefined;
+
+function clip() {
+  if (!tiles || !rightTiles) return;
+  const size = map.getSize();
+  const x = (size.x * Number(slider.value)) / 100;
+  const [nw, divide, se] = [L.point(0, 0), L.point(x, size.y), size].map((p) => map.containerPointToLayerPoint(p));
+  const box = (w: number, e: number) => `polygon(${w}px ${nw.y}px, ${e}px ${nw.y}px, ${e}px ${se.y}px, ${w}px ${se.y}px)`;
+  tiles.getContainer()?.style.setProperty("clip-path", box(nw.x, divide.x));
+  rightPane.style.clipPath = box(divide.x, se.x);
+  map.getContainer().style.setProperty("--swipe-x", `${x}px`);
+}
+slider.addEventListener("input", clip);
+map.on("move zoom resize", clip);
+
+const tileLayer = (url: string, bounds: L.LatLngBounds | undefined, pane: string) =>
+  L.tileLayer(url, { bounds: bounds && bounds.getEast() <= 180 ? bounds : undefined, maxZoom: 16, opacity: 0.85, pane })
     .on("tileloadstart", flatTile)
     .addTo(map);
+
+export function showTiles(url: string, bounds: L.LatLngBounds | undefined, right?: { url: string; days: [string, string] }) {
+  tiles = tileLayer(url, bounds, "tilePane");
+  if (!right) return;
+  rightTiles = tileLayer(right.url, bounds, "right");
+  [leftDay.textContent, rightDay.textContent] = right.days;
+  slider.setAttribute("aria-label", `Swipe between ${right.days[0]} on the left and ${right.days[1]} on the right`);
+  swipe.hidden = false;
+  clip();
 }
 
 export function clearTiles() {
   tiles?.remove();
-  tiles = undefined;
+  rightTiles?.remove();
+  tiles = rightTiles = undefined;
+  swipe.hidden = true;
 }
