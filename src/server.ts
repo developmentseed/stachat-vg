@@ -122,9 +122,9 @@ export function createServer(): McpServer {
     {
       title: "Search or summarize datasets",
       description:
-        "Without a query, says what a catalog holds: how many datasets, time span, global or regional, frequent title words. Use it for a summary only when the user sees no view. With one or two short keywords (e.g. 'no2', 'fire'), finds datasets, best match first, with ids, date ranges and areas. Works on the catalog the chat's view is on, or a saved catalog, NASA VEDA when none is named. Shows nothing to the user.",
+        "Without a query, says what a catalog holds: how many datasets, time span, global or regional, frequent title words. Use it for a summary only when the user sees no view. With one or two short keywords, finds datasets, best match first, with ids, date ranges and areas. Search with the name a catalog would use for the measured thing, not the user's topic: 'no2' or 'nitrogen dioxide' for air quality, 'precipitation' for rain. If nothing or only unrelated datasets match, try other such names. Works on the catalog the chat's view is on, or a saved catalog, NASA VEDA when none is named. Shows nothing to the user.",
       inputSchema: {
-        query: z.string().max(200).optional().describe("One or two keywords. Leave out for an overview of the catalog"),
+        query: z.string().max(200).optional().describe("One or two keywords naming the measured variable, such as 'no2' or 'precipitation'. Leave out for an overview of the catalog"),
         session: SESSION.optional().describe("Session id from open_view, copied exactly, to search the catalog its view is on. Leave out before a view is open"),
         catalog: z.string().max(500).optional().describe("Saved catalog address or words from its title. Leave out for VEDA or when passing a session"),
       },
@@ -154,7 +154,7 @@ export function createServer(): McpServer {
         .slice(0, 6)
         .map((h) => h.c);
       if (hits.length === 0) {
-        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try other keywords.${read.notes}`);
+        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try another name for the measured variable.${read.notes}`);
       }
       return reply(
         "search_collections",
