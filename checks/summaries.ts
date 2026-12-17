@@ -12,7 +12,7 @@ const dataDir = await fs.mkdtemp(path.join(import.meta.dirname, ".check-"));
 process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
 process.env.STACHAT_DATA_DIR = dataDir;
 const { updateCatalogs } = await import("../src/catalogs.ts");
-const { lineOf, overviewOf, SLOW_DOWN, summaryOf, toDetail } = await import("../src/summaries.ts");
+const { lineOf, overviewOf, rank, SLOW_DOWN, summaryOf, toDetail } = await import("../src/summaries.ts");
 const { createServer } = await import("../src/server.ts");
 const detail = toDetail({}, "");
 
@@ -45,6 +45,14 @@ assert.equal(
   "Dated 1999-01-01 to 2010-01-01. 1 global, 1 regional, 1 with no area. Most frequent words in titles: fire (2), no2 (2), énergie (1).",
   "words counted once per title, accents kept, filler, short words and years left out",
 );
+
+const named = (id: string, title: string, text = "") => ({ ...many[0], id, title, text });
+const order = (query: string, ...collections: ReturnType<typeof named>[]) => rank(collections, query.split(" ")).map((c) => c.id);
+assert.deepEqual(order("fire", named("a", "Smoke", "fire smoke"), named("b", "Fire")), ["b", "a"], "a word in the title ranks above one only in the description");
+assert.deepEqual(order("snow", named("a", "Snowfall"), named("b", "Snow depth")), ["b", "a"], "a whole word in the title ranks above part of a word");
+assert.deepEqual(order("night lights", named("a", "Night lamps", "lights"), named("b", "Nightlights")), ["b", "a"], "query words written together in the title count as both");
+assert.deepEqual(order("night lights", named("burma-night-lights", "Night lights"), named("nightlights-hd", "Nightlights")), ["nightlights-hd", "burma-night-lights"], "an id that starts with the query ranks first among ties");
+assert.deepEqual(order("rain fire", named("a", "Fire"), named("b", "Smoke", "rain and fire")), ["b", "a"], "matching more query words still comes first");
 
 const collection = (id: string, description: string, bbox = [-180, -90, 180, 90]) => ({
   type: "Collection",
@@ -208,4 +216,4 @@ try {
   server.close();
 }
 
-console.log("ok: lineOf, catalog overview, broken cache file recovered, keyword search over a local catalog, best match first, cache reused, capped list and cache age noted, timed-out links noted, slow-down and unknown catalog refused, reads shared, failed and partial reads held for a while");
+console.log("ok: lineOf, catalog overview, ranking by title and id, broken cache file recovered, keyword search over a local catalog, best match first, cache reused, capped list and cache age noted, timed-out links noted, slow-down and unknown catalog refused, reads shared, failed and partial reads held for a while");

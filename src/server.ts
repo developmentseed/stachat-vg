@@ -17,7 +17,7 @@ import {
 import { previewFor } from "./preview.ts";
 import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
 import type { Change } from "./state.ts";
-import { lineOf, overviewFacts, overviewOf, plain, SLOW_DOWN, summaryOf } from "./summaries.ts";
+import { lineOf, overviewFacts, overviewOf, plain, rank, SLOW_DOWN, summaryOf } from "./summaries.ts";
 
 const INSTRUCTIONS = `Explore STAC catalogs, NASA VEDA by default, in one view per chat.
 To summarize a catalog, call open_view. The view shows the summary, so write one short sentence. If the user sees no view, call search_collections without a query for the summary as text.
@@ -144,21 +144,17 @@ export function createServer(): McpServer {
           `${catalog.title} has ${read.collections.length} collections.${read.notes} ${overviewOf(read.collections)}\nSearch with a keyword for ids and dates.`,
         );
       }
-      const hits = read.collections
-        .map((c) => {
-          const text = `${c.id} ${c.title} ${c.text}`.toLowerCase();
-          return { c, score: words.filter((w) => text.includes(w)).length };
-        })
-        .filter((h) => h.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 6)
-        .map((h) => h.c);
-      if (hits.length === 0) {
-        return reply("search_collections", `No datasets in ${catalog.title} match "${query}". Try another name for the measured variable.${read.notes}`);
+      const ranked = rank(read.collections, words);
+      if (ranked.length === 0) {
+        return reply(
+          "search_collections",
+          `No datasets in ${catalog.title} match "${query}". Try another name for the measured variable. Records rarely name places, so for a place search the variable and pass the place's bbox to show_collection.${read.notes}`,
+        );
       }
+      const more = ranked.slice(6).map((c) => c.id);
       return reply(
         "search_collections",
-        `In ${catalog.title}:${read.notes}\n${hits.map(lineOf).join("\n")}\nPick the best one and a date yourself, show it, then name the others in one sentence. For a place, prefer a Global dataset: a regional area can be the box around a few small sites, with no data in between.`,
+        `In ${catalog.title}:${read.notes}\n${ranked.slice(0, 6).map(lineOf).join("\n")}${more.length ? `\n${more.length} more match, by id: ${more.slice(0, 20).join(", ")}.` : ""}\nPick the best one and a date yourself, show it, then name the others in one sentence. For a place, prefer a Global dataset: a regional area can be the box around a few small sites, with no data in between.`,
       );
     },
   );

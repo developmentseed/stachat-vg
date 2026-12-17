@@ -93,6 +93,23 @@ export function overviewOf(collections: CollectionSummary[]): string {
   return `${span}. ${global} global, ${regional} regional${unknown ? `, ${unknown} with no area` : ""}.${words.length ? ` Most frequent words in titles: ${words.map(([w, n]) => `${w} (${n})`).join(", ")}.` : ""}`;
 }
 
+export function rank(collections: CollectionSummary[], words: string[]): CollectionSummary[] {
+  const joined = words.join("");
+  return collections
+    .map((c) => {
+      const name = `${c.id} ${c.title}`.toLowerCase();
+      const all = `${name} ${c.text}`;
+      const tokens = name.split(/[^\p{L}\p{N}]+/u);
+      const found = words.filter((w) => all.includes(w)).length;
+      const named = words.length > 1 && tokens.includes(joined) ? 2 * words.length : words.reduce((n, w) => n + (tokens.includes(w) ? 2 : name.includes(w) ? 1 : 0), 0);
+      const leads = c.id.toLowerCase().startsWith(joined) ? 1 : 0;
+      return { c, found, order: named + leads };
+    })
+    .filter((h) => h.found > 0)
+    .sort((a, b) => b.found - a.found || b.order - a.order)
+    .map((h) => h.c);
+}
+
 function toSummary(c: Record<string, unknown>) {
   const extent = c.extent;
   const [start, end] = list(list(field(field(extent, "temporal"), "interval"))[0]);
