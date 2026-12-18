@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { boundsOf, clearTiles, hideOutline, setDots, showDots, showHovered, showOutline, showTiles, showWorld } from "./map.ts";
 import { app, report, session } from "./host.ts";
+import { Coverage, when } from "./when.ts";
 
 export const Listing = z.object({
   catalog: z.object({ url: z.string(), title: z.string() }),
@@ -76,6 +77,7 @@ const isWebUrl = (href: string) => {
 };
 
 let previews = 0;
+let drawn: string | undefined;
 export let wanted: { datetime?: string; bbox?: number[]; compare?: string } = {};
 export let view: Listing | undefined;
 export let pickedId = "";
@@ -114,6 +116,21 @@ function showDetail(c: Collection, result: CallToolResult | null) {
   );
 }
 
+function compareOn(c: Collection, day: string | null) {
+  const shown = (document.getElementById("day") as HTMLInputElement | null)?.value || drawn || wanted.datetime;
+  wanted.datetime = shown ?? day ?? undefined;
+  wanted.compare = shown ? (day ?? undefined) : undefined;
+  void preview(c);
+  void report(c.id, wanted.datetime, wanted.compare ?? null);
+}
+
+function showWhen(c: Collection, result: CallToolResult | null) {
+  const coverage = Coverage.safeParse(result?.structuredContent);
+  const said = result?.content.find((part) => part.type === "text")?.text;
+  if (result && !result.isError && coverage.success && said) return el("when").replaceChildren(...when(coverage.data, said, (day) => compareOn(c, day)));
+  el("when").replaceChildren(node("h3", "When"), node("p", result?.isError && said ? said : "Could not read the dates.", "hint"));
+}
+
 function clearPreview() {
   previews++;
   clearTiles();
@@ -148,6 +165,7 @@ export async function preview(c: Collection) {
     const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? "Could not load the map.");
     return void el("preview").replaceChildren(node("p", why, "hint"));
   }
+  drawn = p.datetime;
   const bounds = boundsOf(p.bounds);
   const swiped = q?.available && q.tiles.startsWith(TILER);
   const sides = [p, ...(swiped ? [{ ...q, tiles: withScaleOf(p.tiles, q.tiles) }] : [])].sort((a, b) => a.datetime.localeCompare(b.datetime));
@@ -178,12 +196,7 @@ export async function preview(c: Collection) {
     void report(c.id, value);
   });
   const shownDay = () => (el("day") as HTMLInputElement).value || p.datetime;
-  const compareWith = (value: string | null) => {
-    wanted.datetime = shownDay();
-    wanted.compare = value ?? undefined;
-    void preview(c);
-    void report(c.id, wanted.datetime, value);
-  };
+  const compareWith = (value: string | null) => compareOn(c, value);
   const comparing = node("p", "", "compare");
   if (compare) {
     const end = button("End compare", () => compareWith(null));
@@ -217,6 +230,7 @@ export async function preview(c: Collection) {
 export async function pick(c: Collection, byChat = false) {
   if (!view) return;
   pickedId = c.id;
+  drawn = undefined;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
   showDots(false);
   showOutline(c.bbox);
@@ -224,10 +238,15 @@ export async function pick(c: Collection, byChat = false) {
   el("detail").hidden = el("back").hidden = false;
   el("card-title").textContent = c.title;
   el("card").replaceChildren(node("p", "Loading details…", "hint"));
+  el("when").replaceChildren(node("h3", "When"), node("p", "Reading the dates of its items…", "hint"));
   void app
     .callServerTool({ name: "describe_collection", arguments: { session, id: c.id } })
     .catch(() => null)
     .then((result) => pickedId === c.id && showDetail(c, result));
+  void app
+    .callServerTool({ name: "describe_dates", arguments: { session, id: c.id } })
+    .catch(() => null)
+    .then((result) => pickedId === c.id && showWhen(c, result));
   void preview(c);
   if (byChat) return;
   el("detail").focus();
