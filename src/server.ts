@@ -14,7 +14,7 @@ import {
   readCatalogs,
   updateCatalogs,
 } from "./catalogs.ts";
-import { coverageFor, coverageText } from "./coverage.ts";
+import { coverageFor, coverageIfRead, coverageText } from "./coverage.ts";
 import { previewFor } from "./preview.ts";
 import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
 import type { Change } from "./state.ts";
@@ -436,9 +436,9 @@ export function createServer(): McpServer {
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const days = [state.datetime && `on day ${state.datetime}`, state.compare && `compared with day ${state.compare.datetime}`].filter(Boolean).join(", ");
       const description = plain(shown.detail.description, 600);
-      const coverage = await coverageFor(catalog.url, shown.href);
-      const dates = typeof coverage === "string" ? coverage : `From its items: ${coverageText(coverage)}`;
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""} ${dates}${description ? ` Description: ${description}` : ""}`);
+      const coverage = coverageIfRead(catalog.url, shown.href);
+      const dates = coverage === undefined ? "" : typeof coverage === "string" ? ` ${coverage}` : ` From its items: ${coverageText(coverage)}`;
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""}${dates}${description ? ` Description: ${description}` : ""}`);
     },
   );
 

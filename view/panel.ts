@@ -77,6 +77,7 @@ const isWebUrl = (href: string) => {
 };
 
 let previews = 0;
+let drawn: string | undefined;
 export let wanted: { datetime?: string; bbox?: number[]; compare?: string } = {};
 export let view: Listing | undefined;
 export let pickedId = "";
@@ -116,16 +117,17 @@ function showDetail(c: Collection, result: CallToolResult | null) {
 }
 
 function compareOn(c: Collection, day: string | null) {
-  wanted.datetime = (document.getElementById("day") as HTMLInputElement | null)?.value || wanted.datetime;
-  wanted.compare = day ?? undefined;
+  const shown = (document.getElementById("day") as HTMLInputElement | null)?.value || drawn || wanted.datetime;
+  wanted.datetime = shown ?? day ?? undefined;
+  wanted.compare = shown ? (day ?? undefined) : undefined;
   void preview(c);
-  void report(c.id, wanted.datetime, day);
+  void report(c.id, wanted.datetime, wanted.compare ?? null);
 }
 
 function showWhen(c: Collection, result: CallToolResult | null) {
   const coverage = Coverage.safeParse(result?.structuredContent);
-  if (result && !result.isError && coverage.success) return el("when").replaceChildren(...when(coverage.data, (day) => compareOn(c, day)));
   const said = result?.content.find((part) => part.type === "text")?.text;
+  if (result && !result.isError && coverage.success && said) return el("when").replaceChildren(...when(coverage.data, said, (day) => compareOn(c, day)));
   el("when").replaceChildren(node("h3", "When"), node("p", result?.isError && said ? said : "Could not read the dates.", "hint"));
 }
 
@@ -163,6 +165,7 @@ export async function preview(c: Collection) {
     const why = p?.available ? "The map address is not on the expected tiler, so nothing is drawn." : (p?.reason ?? "Could not load the map.");
     return void el("preview").replaceChildren(node("p", why, "hint"));
   }
+  drawn = p.datetime;
   const bounds = boundsOf(p.bounds);
   const swiped = q?.available && q.tiles.startsWith(TILER);
   const sides = [p, ...(swiped ? [{ ...q, tiles: withScaleOf(p.tiles, q.tiles) }] : [])].sort((a, b) => a.datetime.localeCompare(b.datetime));
@@ -227,6 +230,7 @@ export async function preview(c: Collection) {
 export async function pick(c: Collection, byChat = false) {
   if (!view) return;
   pickedId = c.id;
+  drawn = undefined;
   for (const [id, row] of rows) row.setAttribute("aria-pressed", String(id === c.id));
   showDots(false);
   showOutline(c.bbox);

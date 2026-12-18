@@ -1,25 +1,26 @@
 import { itemDays, TRY_LATER } from "./preview.ts";
+import { cached } from "./request.ts";
 import { getJson, linkTo } from "./stac.ts";
 import { BUSY_MS, field, NOT_ALLOWED } from "./summaries.ts";
 
 const MAX_ITEMS = 10_000;
 const MAX_PAGES = 20;
 const SCAN_MS = 30_000;
-const SHOWN_GAPS = 5;
 // The STAC API fields extension: https://github.com/stac-api-extensions/fields
 const FIELDS = "id,properties.datetime,properties.start_datetime,properties.end_datetime,-geometry,-assets,-links,-bbox";
 
 type Gap = { after: string; before: string; days: number };
-export type Coverage = {
+type Coverage = {
   items: number;
   dates: number;
   first: string;
   last: string;
   cadence: string | null;
   gaps: number;
-  longest: Gap[];
+  longest: Gap | null;
   perDay: Record<string, number>;
   capped: boolean;
+  stopped: boolean;
 };
 
 const DAY_MS = 86_400_000;
@@ -33,7 +34,7 @@ function cadenceOf(step: number): string {
   return `every ${step} days`;
 }
 
-export function coverageOf(starts: string[], capped: boolean): Coverage | null {
+export function coverageOf(starts: string[], { capped = false, stopped = false } = {}): Coverage | null {
   if (!starts.length) return null;
   const perDay: Record<string, number> = {};
   for (const d of starts) perDay[d] = (perDay[d] ?? 0) + 1;
@@ -48,19 +49,23 @@ export function coverageOf(starts: string[], capped: boolean): Coverage | null {
     last: days.at(-1) as string,
     cadence: step ? cadenceOf(step) : null,
     gaps: gaps.length,
-    longest: [...gaps].sort((a, b) => b.days - a.days).slice(0, SHOWN_GAPS),
+    longest: gaps.reduce<Gap | null>((most, g) => (!most || g.days > most.days ? g : most), null),
     perDay,
     capped,
+    stopped,
   };
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export function coverageText(c: Coverage): string {
   const span = c.dates === 1 ? `on one date, ${c.first}` : `on ${c.dates} dates from ${c.first} to ${c.last}`;
-  const gap = c.longest[0];
+  const gap = c.longest;
   return [
-    `${c.items} ${c.items === 1 ? "item" : "items"} ${span}${c.cadence ? `, ${c.cadence}` : ""}.`,
-    gap && `${c.gaps} ${c.gaps === 1 ? "gap" : "gaps"}, the longest ${gap.days} days between ${gap.after} and ${gap.before}.`,
-    c.capped && `Only the first ${c.items} items were read.`,
+    `${plural(c.items, "item")} ${span}${c.cadence ? `, ${c.cadence}` : ""}.`,
+    gap && `${plural(c.gaps, "gap")}, the longest ${gap.days} days between ${gap.after} and ${gap.before}.`,
+    c.capped && `Only the first ${plural(c.items, "item")} were read.`,
+    c.stopped && `The catalog stopped answering after ${plural(c.items, "item")}, so later dates may be missing.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -85,6 +90,7 @@ async function readCoverage(catalog: string, href: string): Promise<Coverage | s
   }
   const starts: string[] = [];
   let url: string | null = first.href;
+  let capped = false;
   for (let pages = 1; page && url; pages++) {
     const features = field(page, "features");
     for (const item of Array.isArray(features) ? features : []) {
@@ -92,28 +98,17 @@ async function readCoverage(catalog: string, href: string): Promise<Coverage | s
       if (start) starts.push(start);
     }
     url = Array.isArray(features) && features.length ? linkTo(page, "next", url) : null;
-    page = url && pages < MAX_PAGES && starts.length < MAX_ITEMS ? await get(url) : null;
+    capped = !!url && (pages >= MAX_PAGES || starts.length >= MAX_ITEMS);
+    page = url && !capped ? await get(url) : null;
   }
   if (progress.skipped && !starts.length) return `The collection lists its items at an address ${NOT_ALLOWED}.`;
   if ((progress.refused || progress.timedOut) && !starts.length) return TRY_LATER;
-  return coverageOf(starts, url !== null) ?? "The collection lists no dated items.";
+  return coverageOf(starts, { capped, stopped: url !== null && !capped }) ?? "The collection lists no dated items.";
 }
 
 const COVERAGE_TTL_MS = 60 * 60 * 1000;
 const MAX_COVERAGES = 200;
-const coverages = new Map<string, { until: number; reply: Promise<Coverage | string> }>();
+const coverages = cached(readCoverage, (done) => (typeof done === "string" || done.stopped ? BUSY_MS : COVERAGE_TTL_MS), MAX_COVERAGES);
 
-export function coverageFor(catalog: string, href: string): Promise<Coverage | string> {
-  const key = JSON.stringify([catalog, href]);
-  const held = coverages.get(key);
-  if (held && Date.now() < held.until) return held.reply;
-  coverages.delete(key);
-  if (coverages.size >= MAX_COVERAGES) coverages.delete(coverages.keys().next().value ?? "");
-  const reply = readCoverage(catalog, href);
-  coverages.set(key, { until: Infinity, reply });
-  reply.then(
-    (done) => coverages.get(key)?.reply === reply && coverages.set(key, { until: Date.now() + (typeof done === "string" ? BUSY_MS : COVERAGE_TTL_MS), reply }),
-    () => coverages.get(key)?.reply === reply && coverages.delete(key),
-  );
-  return reply;
-}
+export const coverageFor = coverages.get;
+export const coverageIfRead = coverages.peek;

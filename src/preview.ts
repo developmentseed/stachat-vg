@@ -1,4 +1,4 @@
-import { request } from "./request.ts";
+import { cached, request } from "./request.ts";
 import { getJson, isRecord, linkTo, mayRequest } from "./stac.ts";
 import { BUSY_MS, corners, day, field, list, NOT_ALLOWED, plain, str } from "./summaries.ts";
 
@@ -298,19 +298,5 @@ async function readPreview(
 
 const PREVIEW_TTL_MS = 60 * 60 * 1000;
 const MAX_PREVIEWS = 500;
-const previews = new Map<string, { until: number; reply: Promise<Preview> }>();
 
-export function previewFor(...args: Parameters<typeof readPreview>): Promise<Preview> {
-  const key = JSON.stringify(args);
-  const held = previews.get(key);
-  if (held && Date.now() < held.until) return held.reply;
-  previews.delete(key);
-  if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value ?? "");
-  const reply = readPreview(...args);
-  previews.set(key, { until: Infinity, reply });
-  reply.then(
-    (done) => previews.get(key)?.reply === reply && previews.set(key, { until: Date.now() + (done.available ? PREVIEW_TTL_MS : BUSY_MS), reply }),
-    () => previews.get(key)?.reply === reply && previews.delete(key),
-  );
-  return reply;
-}
+export const previewFor = cached(readPreview, (done) => (done.available ? PREVIEW_TTL_MS : BUSY_MS), MAX_PREVIEWS).get;

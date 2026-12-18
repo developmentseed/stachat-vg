@@ -68,3 +68,28 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
 export function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   return new PQueue({ concurrency: limit }).addAll(items.map((item) => () => fn(item)));
 }
+
+type Held<T> = { until: number; reply: Promise<T>; done?: T };
+
+export function cached<A extends unknown[], T>(read: (...args: A) => Promise<T>, ttlOf: (done: T) => number, max: number) {
+  const held = new Map<string, Held<T>>();
+  const get = (...args: A): Promise<T> => {
+    const key = JSON.stringify(args);
+    const entry = held.get(key);
+    if (entry && Date.now() < entry.until) return entry.reply;
+    held.delete(key);
+    if (held.size >= max) held.delete(held.keys().next().value ?? "");
+    const reply = read(...args);
+    held.set(key, { until: Infinity, reply });
+    reply.then(
+      (done) => held.get(key)?.reply === reply && held.set(key, { until: Date.now() + ttlOf(done), reply, done }),
+      () => held.get(key)?.reply === reply && held.delete(key),
+    );
+    return reply;
+  };
+  const peek = (...args: A): T | undefined => {
+    const entry = held.get(JSON.stringify(args));
+    return entry && Date.now() < entry.until ? entry.done : undefined;
+  };
+  return { get, peek };
+}
