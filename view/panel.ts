@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { boundsOf, clearTiles, hideOutline, setDots, showDots, showHovered, showOutline, showTiles, showWorld } from "./map.ts";
 import { app, report, session } from "./host.ts";
+import { Coverage, when } from "./when.ts";
 
 export const Listing = z.object({
   catalog: z.object({ url: z.string(), title: z.string() }),
@@ -114,6 +115,20 @@ function showDetail(c: Collection, result: CallToolResult | null) {
   );
 }
 
+function compareOn(c: Collection, day: string | null) {
+  wanted.datetime = (document.getElementById("day") as HTMLInputElement | null)?.value || wanted.datetime;
+  wanted.compare = day ?? undefined;
+  void preview(c);
+  void report(c.id, wanted.datetime, day);
+}
+
+function showWhen(c: Collection, result: CallToolResult | null) {
+  const coverage = Coverage.safeParse(result?.structuredContent);
+  if (result && !result.isError && coverage.success) return el("when").replaceChildren(...when(coverage.data, (day) => compareOn(c, day)));
+  const said = result?.content.find((part) => part.type === "text")?.text;
+  el("when").replaceChildren(node("h3", "When"), node("p", result?.isError && said ? said : "Could not read the dates.", "hint"));
+}
+
 function clearPreview() {
   previews++;
   clearTiles();
@@ -178,12 +193,7 @@ export async function preview(c: Collection) {
     void report(c.id, value);
   });
   const shownDay = () => (el("day") as HTMLInputElement).value || p.datetime;
-  const compareWith = (value: string | null) => {
-    wanted.datetime = shownDay();
-    wanted.compare = value ?? undefined;
-    void preview(c);
-    void report(c.id, wanted.datetime, value);
-  };
+  const compareWith = (value: string | null) => compareOn(c, value);
   const comparing = node("p", "", "compare");
   if (compare) {
     const end = button("End compare", () => compareWith(null));
@@ -224,10 +234,15 @@ export async function pick(c: Collection, byChat = false) {
   el("detail").hidden = el("back").hidden = false;
   el("card-title").textContent = c.title;
   el("card").replaceChildren(node("p", "Loading details…", "hint"));
+  el("when").replaceChildren(node("h3", "When"), node("p", "Reading the dates of its items…", "hint"));
   void app
     .callServerTool({ name: "describe_collection", arguments: { session, id: c.id } })
     .catch(() => null)
     .then((result) => pickedId === c.id && showDetail(c, result));
+  void app
+    .callServerTool({ name: "describe_dates", arguments: { session, id: c.id } })
+    .catch(() => null)
+    .then((result) => pickedId === c.id && showWhen(c, result));
   void preview(c);
   if (byChat) return;
   el("detail").focus();

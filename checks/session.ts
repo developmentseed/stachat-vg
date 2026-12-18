@@ -118,7 +118,7 @@ try {
 
   assert.match(text(await call("get_selection", { session })), /Nothing selected yet/);
   await call("report_selection", { session, collection: "burn" });
-  assert.equal(text(await call("get_selection", { session })), "In Local test, the view shows burn: BURN. No dates. Area unknown. Description: burn data", "the model reads the catalog's description of the pick");
+  assert.equal(text(await call("get_selection", { session })), "In Local test, the view shows burn: BURN. No dates. Area unknown. The catalog cannot list this collection's items, so its dates are unknown. Description: burn data", "the model reads the catalog's description of the pick");
   assert.match(text(await call("report_selection", { session, collection: "../catalog.json" })), /has no collection/, "the view picks only collections of the session's catalog");
   const quick = await Promise.all([0, 1, 2].map(() => call("report_selection", { session, collection: "burn" })));
   assert.ok(quick.every((r) => !r.isError), "quick picks in one process all save");
@@ -217,17 +217,17 @@ try {
   await picksView.next();
   await call("report_selection", { session: picks.session, collection: "b" });
   await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-04-01" });
-  assert.equal(text(await call("get_selection", { session: picks.session })), "In Other test, the view shows b: B. No dates. Area unknown. The view is on day 2020-04-01. Description: b data", "a day set in the view is part of the selection");
+  assert.equal(text(await call("get_selection", { session: picks.session })), "In Other test, the view shows b: B. No dates. Area unknown. The view is on day 2020-04-01. The catalog cannot list this collection's items, so its dates are unknown. Description: b data", "a day set in the view is part of the selection");
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /^The view is on Other test, collection b, day 2020-03-01\./, "after the user picks b, a day alone applies to b");
   assert.deepEqual(await picksView.next(), { catalog: otherCatalog.url, collection: "b", datetime: "2020-03-01" }, "and the view gets b with the chat's day");
   assert.equal(((await call("open_view", { session: picks.session })).structuredContent as { state: State }).state.collection, "b", "a reopened view comes back on the user's pick");
   await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-03-01", compare_datetime: "2019-03-01" });
-  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-03-01, compared with day 2019-03-01\. Description: b data$/, "a compare day set in the view is part of the selection");
+  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-03-01, compared with day 2019-03-01\. The catalog cannot list this collection's items, so its dates are unknown\. Description: b data$/, "a compare day set in the view is part of the selection");
   await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-05-01" });
   assert.deepEqual(unversioned(await poll(picks.session)), { catalog: otherCatalog.url, collection: "b", datetime: "2020-05-01", compare: { datetime: "2019-03-01" } }, "a new main day keeps the compare");
   assert.equal((await call("report_selection", { session: picks.session, collection: "b", compare_datetime: "2019-02-30" })).isError, true, "a compare day that is not a date is refused");
   await call("report_selection", { session: picks.session, collection: "b", datetime: "2020-05-01", compare_datetime: null });
-  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-05-01\. Description: b data$/, "null ends the compare");
+  assert.match(text(await call("get_selection", { session: picks.session })), /The view is on day 2020-05-01\. The catalog cannot list this collection's items, so its dates are unknown\. Description: b data$/, "null ends the compare");
   await call("report_selection", { session: picks.session });
   assert.match(text(await call("show_collection", { session: picks.session, datetime: "2020-03-01" })), /No collection is shown/, "back to the list leaves no collection for a day alone");
   picksView.close();

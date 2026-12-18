@@ -14,6 +14,7 @@ import {
   readCatalogs,
   updateCatalogs,
 } from "./catalogs.ts";
+import { coverageFor, coverageText } from "./coverage.ts";
 import { previewFor } from "./preview.ts";
 import { changeSession, NO_SESSION, readSession, saveSeen, seenBy, startSession } from "./sessions.ts";
 import type { Change } from "./state.ts";
@@ -43,6 +44,7 @@ type Tool =
   | "show_list"
   | "report_selection"
   | "describe_collection"
+  | "describe_dates"
   | "preview_collection"
   | "list_collections"
   | "poll_view"
@@ -312,6 +314,31 @@ export function createServer(): McpServer {
 
   registerAppTool(
     server,
+    "describe_dates",
+    {
+      title: "Describe a collection's dates",
+      description: "Dates, cadence and gaps of one collection of the session's catalog, read from its items. Called by the view.",
+      inputSchema: { session: SESSION, id: z.string().max(200) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async ({ session, id }): Promise<CallToolResult> => {
+      const state = await readSession(session);
+      if (!state) return fail("describe_dates", NO_SESSION);
+      const catalog = await findCatalog(state.catalog);
+      if (typeof catalog === "string") return fail("describe_dates", catalog);
+      const read = await summaryOf(catalog);
+      if (typeof read === "string") return fail("describe_dates", read);
+      const href = read.collections.find((c) => c.id === id)?.href;
+      if (!href) return fail("describe_dates", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
+      const coverage = await coverageFor(catalog.url, href);
+      if (typeof coverage === "string") return fail("describe_dates", coverage);
+      return { ...reply("describe_dates", coverageText(coverage)), structuredContent: coverage };
+    },
+  );
+
+  registerAppTool(
+    server,
     "preview_collection",
     {
       title: "Preview a collection",
@@ -409,7 +436,9 @@ export function createServer(): McpServer {
       if (!shown) return fail("get_selection", read.refused ? SLOW_DOWN : `${catalog.title} has no collection with this id.`);
       const days = [state.datetime && `on day ${state.datetime}`, state.compare && `compared with day ${state.compare.datetime}`].filter(Boolean).join(", ");
       const description = plain(shown.detail.description, 600);
-      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""}${description ? ` Description: ${description}` : ""}`);
+      const coverage = await coverageFor(catalog.url, shown.href);
+      const dates = typeof coverage === "string" ? coverage : `From its items: ${coverageText(coverage)}`;
+      return reply("get_selection", `In ${catalog.title}, the view shows ${lineOf(shown)}${days ? ` The view is ${days}.` : ""} ${dates}${description ? ` Description: ${description}` : ""}`);
     },
   );
 

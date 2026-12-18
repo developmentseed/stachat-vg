@@ -55,7 +55,7 @@ const dateOf = (value: unknown) => {
   return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
 };
 
-const itemDays = (item: unknown) => {
+export const itemDays = (item: unknown) => {
   const props = field(item, "properties");
   const at = dateOf(field(props, "datetime"));
   return [dateOf(field(props, "start_datetime")) ?? at, dateOf(field(props, "end_datetime")) ?? at];

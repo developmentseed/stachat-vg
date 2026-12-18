@@ -243,7 +243,8 @@ button:focus-visible,
 }
 
 #card p,
-#preview p {
+#preview p,
+#when p {
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
@@ -338,4 +339,60 @@ button:focus-visible,
   :root[data-display-mode="fullscreen"] #list {
     max-height: none;
   }
+}
+
+#when h3 {
+  margin: 10px 0 2px;
+  font-size: 13px;
+}
+
+.when-chart {
+  margin: 6px 0;
+}
+
+.when-chart .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 64px;
+  border-bottom: var(--border-width-regular) solid var(--color-border-primary);
+}
+
+.when-chart .bar {
+  flex: 1;
+  min-width: 0;
+  height: max(var(--height), 1px);
+  padding: 0;
+  border: none;
+  border-radius: 1px 1px 0 0;
+  background: var(--dot);
+}
+
+.when-chart .bar.empty {
+  background: none;
+}
+
+.when-chart button.bar {
+  cursor: pointer;
+}
+
+.when-chart button.bar:hover {
+  background: var(--color-ring-primary);
+}
+
+.when-chart .ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.when-chart .link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-ring-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
